@@ -174,6 +174,19 @@ pub(crate) fn data_directory_status(
     })
 }
 #[tauri::command]
+pub(crate) async fn storage_overview(
+    window: WebviewWindow,
+    state: tauri::State<'_, Arc<DirectoryControl>>,
+) -> Result<super::overview::StorageOverview, String> {
+    main_only(&window)?;
+    let root = state.root.clone();
+    tauri::async_runtime::spawn_blocking(move || super::overview::storage_overview(&root))
+        .await
+        .map_err(|_| "存储占用读取任务失败")?
+        .map_err(|error| format!("{error:#}"))
+}
+
+#[tauri::command]
 pub(crate) async fn choose_data_directory(
     window: WebviewWindow,
     state: tauri::State<'_, Arc<DirectoryControl>>,

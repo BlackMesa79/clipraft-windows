@@ -718,6 +718,7 @@ fn application_builder() -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             data_directory::commands::data_directory_status,
+            data_directory::commands::storage_overview,
             data_directory::commands::choose_data_directory,
             data_directory::commands::restore_data_directory,
             data_directory::commands::migrate_data_directory,

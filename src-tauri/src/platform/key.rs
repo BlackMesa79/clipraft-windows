@@ -81,23 +81,27 @@ pub fn master_key(root: &Path) -> Result<Zeroizing<[u8; 32]>> {
     fs::create_dir_all(root)?;
     let path = root.join("key.bin");
     if path.exists() {
-        let encrypted = fs::read(path)?;
-        if encrypted.is_empty() {
-            return Err(DataError::KeyLength.into());
-        }
-        let decrypted = Zeroizing::new(unprotect(&encrypted).map_err(|_| DataError::DpapiDecrypt)?);
-        if decrypted.len() != 32 {
-            return Err(DataError::KeyLength.into());
-        }
-        let mut key = Zeroizing::new([0u8; 32]);
-        key.copy_from_slice(&decrypted);
-        return Ok(key);
+        return read_master_key(&path);
     }
     if root.join("history.db").exists() {
         bail!("数据库已存在但密钥缺失，拒绝生成新密钥");
     }
     let key = crate::storage::crypto::random_key()?;
     install_master_key(root, &key)?;
+    Ok(key)
+}
+
+pub(crate) fn read_master_key(path: &Path) -> Result<Zeroizing<[u8; 32]>> {
+    let encrypted = fs::read(path)?;
+    if encrypted.is_empty() {
+        return Err(DataError::KeyLength.into());
+    }
+    let decrypted = Zeroizing::new(unprotect(&encrypted).map_err(|_| DataError::DpapiDecrypt)?);
+    if decrypted.len() != 32 {
+        return Err(DataError::KeyLength.into());
+    }
+    let mut key = Zeroizing::new([0u8; 32]);
+    key.copy_from_slice(&decrypted);
     Ok(key)
 }
 

@@ -26,7 +26,7 @@ export interface Item {
   placeholder: string | null;
   files: string[];
 }
-export const kindLabel = (item: Item) =>
+export const kindLabel = (item: Pick<Item, 'kind'>) =>
   ({ text: '文本', image: '图片', files: '文件', rich: '富文本' })[item.kind] ?? '内容';
 export const filename = (p: string) => p.split(/[\\/]/).pop() ?? p;
 

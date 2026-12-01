@@ -1,14 +1,13 @@
 ﻿// 离屏渲染 + 合成 IPC 数据；不操作用户桌面，不代表原生粘贴验收。
 import { createServer } from 'node:http';
-import { spawn } from 'node:child_process';
+import { launchHeadlessEdge } from './edge-test-profile.mjs';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { settingsMock } from './settings-ui-mock.mjs';
 const root = process.cwd();
 const out = path.join(root, '.test-data/m1-t2-ui');
-const profile = path.join(out, 'profile-' + Date.now());
-await mkdir(profile, { recursive: true });
+await mkdir(out, { recursive: true });
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://127.0.0.1');
@@ -29,19 +28,6 @@ const server = createServer(async (req, res) => {
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
-const browser = spawn(
-  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-  [
-    '--headless=new',
-    '--disable-gpu',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${profile}`,
-    'about:blank',
-  ],
-  { windowsHide: true, stdio: 'ignore' },
-);
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(check, message) {
   for (let n = 0; n < 150; n++) {
@@ -51,7 +37,10 @@ async function until(check, message) {
   throw Error(message);
 }
 let ws;
+let edge;
 try {
+  edge = await launchHeadlessEdge();
+  const { profile } = edge;
   let port;
   await until(async () => {
     try {
@@ -454,5 +443,5 @@ try {
 } finally {
   ws?.close();
   server.close();
-  if (browser.exitCode === null) browser.kill();
+  await edge?.close();
 }

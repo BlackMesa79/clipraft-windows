@@ -2,6 +2,12 @@
 $env:RUSTUP_HOME='D:\DevTools\rustup'
 $env:PATH='D:\DevTools\cargo\bin;'+$env:PATH
 $projectRoot = Split-Path $PSScriptRoot -Parent
+# 临时 Git 工作副本共用验证缓存，调用者可显式指定其他构建目录。
+if (-not $env:CARGO_TARGET_DIR -and (Test-Path -LiteralPath (Join-Path $projectRoot '.git') -PathType Leaf)) {
+    $commonGitDir = & git -C $projectRoot rev-parse --path-format=absolute --git-common-dir
+    if ($LASTEXITCODE -ne 0) { throw '无法定位 Git 工作副本的公共目录。' }
+    $env:CARGO_TARGET_DIR = Join-Path (Split-Path $commonGitDir -Parent) '.tools\verification-target'
+}
 $env:TEMP=Join-Path $projectRoot '.tools\tmp'
 $env:TMP=$env:TEMP
 New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null

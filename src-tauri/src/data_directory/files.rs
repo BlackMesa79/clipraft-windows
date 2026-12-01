@@ -4,11 +4,13 @@ use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
     io::{Read, Write},
+    os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
 pub(super) const LOCK_NAME: &str = ".clipraft-data.lock";
 const COPY_BUFFER: usize = 128 * 1024;
+const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Entry {
@@ -17,10 +19,9 @@ pub(super) struct Entry {
     pub hash: String,
 }
 pub(crate) fn plain_metadata(path: &Path) -> Result<fs::Metadata> {
-    use std::os::windows::fs::MetadataExt;
     let metadata = fs::symlink_metadata(path)?;
     // Junction 与符号链接均不能将迁移写入引向清单之外。
-    if metadata.file_attributes() & 0x400 != 0 {
+    if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         bail!("迁移路径包含重解析点：{}", path.display());
     }
     Ok(metadata)
@@ -130,6 +131,39 @@ pub(super) fn measure(root: &Path) -> Result<u64> {
         }
     }
     Ok(bytes)
+}
+
+pub(super) fn directory_size(root: &Path) -> Result<u64> {
+    let mut total = 0u64;
+    let mut directories = vec![fs::read_dir(root)?];
+    while let Some(children) = directories.last_mut() {
+        let Some(child) = children.next() else {
+            directories.pop();
+            continue;
+        };
+        let (directory, bytes) = measure_entry(&child?.path())?;
+        directories.extend(directory);
+        total = total.checked_add(bytes).context("数据目录大小溢出")?;
+    }
+    Ok(total)
+}
+
+fn measure_entry(path: &Path) -> Result<(Option<fs::ReadDir>, u64)> {
+    let result = (|| -> std::io::Result<_> {
+        let metadata = fs::symlink_metadata(path)?;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Ok((None, 0));
+        }
+        if metadata.is_dir() {
+            return Ok((Some(fs::read_dir(path)?), 0));
+        }
+        Ok((None, metadata.len()))
+    })();
+    match result {
+        // WAL、缓存和暂存文件可能在枚举与读取之间消失。
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok((None, 0)),
+        other => Ok(other?),
+    }
 }
 fn tree_size(path: &Path) -> Result<u64> {
     let metadata = plain_metadata(path)?;

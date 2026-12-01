@@ -7,6 +7,7 @@ import UiIcon from './UiIcon.vue';
 import SettingToggle from './SettingToggle.vue';
 import ArchiveSettings from './ArchiveSettings.vue';
 import StagingSettings from './StagingSettings.vue';
+import StorageOverview from './StorageOverview.vue';
 import BackgroundSettings from './BackgroundSettings.vue';
 import AboutSettings from './AboutSettings.vue';
 import type { Updates } from './updates';
@@ -528,6 +529,7 @@ onUnmounted(() => {
           </fieldset>
           <fieldset :disabled="busy" v-show="category === 'storage'" data-category="storage">
             <legend>数据存储</legend>
+            <StorageOverview v-if="category === 'storage'" />
             <DataDirectorySettings
               :disabled="busy || archiveBusy || cleanupBusy"
               :unsaved="unsavedSettings"

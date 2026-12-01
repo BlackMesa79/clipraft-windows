@@ -1,15 +1,14 @@
 import { createAppearanceRecorder } from './appearance-baseline.mjs';
 // 离屏渲染 + 合成 IPC 数据；不操作用户桌面，不代表原生粘贴验收。
 import { createServer } from 'node:http';
-import { spawn } from 'node:child_process';
+import { launchHeadlessEdge } from './edge-test-profile.mjs';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { settingsMock } from './settings-ui-mock.mjs';
 const root = process.cwd();
 const out = path.join(root, '.tools/u2-ui');
-const profile = path.join(out, 'profile-' + Date.now());
-await mkdir(profile, { recursive: true });
+await mkdir(out, { recursive: true });
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://127.0.0.1');
@@ -30,19 +29,6 @@ const server = createServer(async (req, res) => {
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
-const browser = spawn(
-  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-  [
-    '--headless=new',
-    '--disable-gpu',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${profile}`,
-    'about:blank',
-  ],
-  { windowsHide: true, stdio: 'ignore' },
-);
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(check, message) {
   for (let n = 0; n < 150; n++) {
@@ -52,7 +38,10 @@ async function until(check, message) {
   throw Error(message);
 }
 let ws;
+let edge;
 try {
+  edge = await launchHeadlessEdge();
+  const { profile } = edge;
   let port;
   await until(async () => {
     try {
@@ -5561,6 +5550,98 @@ try {
     );
     await capture('v081-about-compact-dark');
   });
+  await test('F1 紧凑 Fluent 存储占用按需加载、刷新和失败重试', async () => {
+    await metrics(390);
+    await nav('?compact-about=1');
+    assert.equal(await evaluate('window.overviewRequests ?? 0'), 0);
+    await click('.main-statusbar .settings-toggle');
+    await until(
+      () => evaluate("!!document.querySelector('.settings-category select')"),
+      '紧凑设置未打开',
+    );
+    assert.equal(await evaluate('window.overviewRequests ?? 0'), 0);
+    await evaluate(`window.overview={kinds:[{kind:'text',count:2,bytes:2097152},
+      {kind:'files',count:1,bytes:524288}],directory_bytes:1048576}`);
+    await change('.settings-category select', 'storage');
+    await until(
+      () => evaluate("document.querySelector('.directory-usage dd')?.textContent === '1 MiB'"),
+      '存储占用未加载',
+    );
+    const totals = () =>
+      evaluate(
+        "[...document.querySelectorAll('.storage-overview tfoot tr > *')].map(c=>c.textContent)",
+      );
+    assert.deepEqual(await totals(), ['合计', '3', '2.5 MiB']);
+    assert(
+      await evaluate(
+        "document.querySelector('.storage-overview').scrollWidth <= document.querySelector('.storage-overview').clientWidth",
+      ),
+    );
+    await capture('f1-storage-compact-dark');
+    await evaluate('window.failOverview=true');
+    await click('.storage-overview button');
+    await until(
+      () => evaluate("!!document.querySelector('.storage-overview [role=alert]')"),
+      '统计失败未提示',
+    );
+    await evaluate('window.failOverview=false;window.overview={kinds:[],directory_bytes:1024}');
+    await click('.storage-overview button');
+    await until(async () => (await totals())[1] === '0', '重试未显示空库统计');
+    assert.equal(await evaluate('window.overviewRequests'), 3);
+  });
+  await test('F1 普通 Fluent 区分目录与记录统计并统一卡片标题', async () => {
+    await metrics();
+    await nav();
+    await appearance({ skin: 'fluent', theme: 'light' });
+    await evaluate(`window.overview={kinds:[
+      {kind:'files',count:233,bytes:Math.round(171.47*1048576)},
+      {kind:'image',count:138,bytes:Math.round(861.65*1048576)},
+      {kind:'rich',count:1,bytes:2683},
+      {kind:'text',count:211,bytes:Math.round(316.33*1024)}
+    ],directory_bytes:364296274}`);
+    await click('.settings-toggle');
+    await until(() => evaluate("!!document.querySelector('.settings-nav')"), '普通设置未打开');
+    await evaluate(
+      "[...document.querySelectorAll('.settings-nav button')].find(n=>n.textContent.trim()==='数据存储').click()",
+    );
+    await until(
+      () =>
+        evaluate(
+          "!!document.querySelector('.storage-overview tfoot') && !!document.querySelector('.data-directory-settings h3')",
+        ),
+      '数据存储卡片未就绪',
+    );
+    assert.deepEqual(
+      await evaluate(`[
+        '.directory-usage dt', '.directory-usage dd', '.storage-overview caption',
+        '.storage-overview th:last-child', '.storage-overview tfoot td:last-child'
+      ].map(selector => document.querySelector(selector).textContent.trim())`),
+      ['数据目录文件大小', '347.42 MiB', '记录明细', '压缩前大小', '1.01 GiB'],
+    );
+    assert.deepEqual(
+      await evaluate(`[...document.querySelectorAll('[data-category=storage] > section > h3')]
+        .map(title => [title.textContent.trim(),getComputedStyle(title).fontWeight,getComputedStyle(title).fontSize])`),
+      ['存储占用', '自定义数据目录', '密码备份与恢复', '中断暂存管理'].map((label) => [
+        label,
+        '600',
+        '14px',
+      ]),
+    );
+    assert(
+      await evaluate(`(() => {
+        const table=document.querySelector('.storage-overview table');
+        const [first,second]=table.tBodies[0].rows;
+        const styles=element=>getComputedStyle(element);
+        return table.querySelectorAll('tbody .ui-icon').length===4 &&
+          styles(second).backgroundColor!==styles(first).backgroundColor &&
+          styles(table.tHead).backgroundColor!==styles(table.tFoot).backgroundColor &&
+          styles(first.cells[1]).textAlign==='right' &&
+          styles(first.cells[2]).fontVariantNumeric==='tabular-nums';
+      })()`),
+      '存储明细未应用表头、隔行底色、合计或数字列样式',
+    );
+    await capture('f1-storage-regular-light');
+  });
   await writeFile(
     path.join(out, 'results.json'),
     JSON.stringify(
@@ -5583,6 +5664,6 @@ try {
   if (failures.length) process.exitCode = 1;
 } finally {
   ws?.close();
-  browser.kill();
+  await edge?.close();
   await new Promise((resolve) => server.close(resolve));
 }

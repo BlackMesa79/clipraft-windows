@@ -12,6 +12,11 @@ export const settingsMock = `(() => {
   window.__TAURI_INTERNALS__.invoke=async(cmd,args={})=>{
     if(cmd==='plugin:app|version')return '0.8.1';
     if(cmd==='archive_task_status')return null;
+    if(cmd==='storage_overview'){
+      window.overviewRequests=(window.overviewRequests??0)+1;
+      if(window.failOverview)throw Error('合成统计失败');
+      return window.overview??{kinds:[],directory_bytes:0};
+    }
     if(cmd==='data_directory_status'){
       if(window.failDirectoryStatus)throw Error('合成目录状态失败');
       return JSON.parse(JSON.stringify(window.directoryStatus));

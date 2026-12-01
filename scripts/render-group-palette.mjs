@@ -23,26 +23,30 @@ if (process.argv.includes('--render')) {
   const { spawnSync } = await import('node:child_process');
   const { resolve } = await import('node:path');
   const { pathToFileURL } = await import('node:url');
-  const { mkdir, stat } = await import('node:fs/promises');
-  const profile = resolve('.tools/palette-profile-' + Date.now());
-  await mkdir(profile, { recursive: true });
+  const { stat } = await import('node:fs/promises');
+  const { createEdgeProfile, edgeExecutable } = await import('./edge-test-profile.mjs');
+  const profile = await createEdgeProfile();
   const target = resolve('docs/design/分组低饱和色版.png');
-  const result = spawnSync(
-    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-    [
-      '--headless=new',
-      '--disable-gpu',
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--hide-scrollbars',
-      '--user-data-dir=' + profile,
-      '--screenshot=' + target,
-      '--window-size=1200,720',
-      pathToFileURL(resolve('docs/design/分组低饱和色版.html')).href,
-    ],
-    { windowsHide: true, stdio: 'ignore', timeout: 30000 },
-  );
-  if (result.error || result.status !== 0) throw result.error ?? Error('色版渲染失败');
+  try {
+    const result = spawnSync(
+      edgeExecutable,
+      [
+        '--headless=new',
+        '--disable-gpu',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--hide-scrollbars',
+        '--user-data-dir=' + profile.path,
+        '--screenshot=' + target,
+        '--window-size=1200,720',
+        pathToFileURL(resolve('docs/design/分组低饱和色版.html')).href,
+      ],
+      { windowsHide: true, stdio: 'ignore', timeout: 30000 },
+    );
+    if (result.error || result.status !== 0) throw result.error ?? Error('色版渲染失败');
+  } finally {
+    await profile.remove();
+  }
   const { size } = await stat(target);
   if (size > 300 * 1024) throw Error('色版超过预览大小限制');
   console.log('已渲染1200×720 PNG色版，' + size + '字节');

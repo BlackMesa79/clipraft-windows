@@ -12,6 +12,54 @@ struct Fixture {
     target: PathBuf,
     locations: Locations,
 }
+
+#[test]
+fn overview_reads_live_wal_and_counts_file_lengths() {
+    use crate::model;
+
+    let fixture = Fixture::new();
+    let root = &fixture.source;
+    let key = crate::platform::master_key(root).unwrap();
+    let storage = Mutex::new(Storage::open(root, &key).unwrap());
+    let empty = serde_json::to_value(overview::storage_overview(root).unwrap()).unwrap();
+    assert_eq!(empty["kinds"], serde_json::json!([]));
+    for value in [65, 66] {
+        let clip = Clip {
+            formats: vec![FormatData {
+                name: "CF_UNICODETEXT".into(),
+                bytes: vec![value, 0, 0, 0],
+            }],
+        };
+        Storage::save_shared(&storage, &clip).unwrap();
+    }
+    let paths = model::encode_hdrop(&[r"C:\synthetic\reference.txt".into()]);
+    let file_bytes = paths.len();
+    storage
+        .lock()
+        .unwrap()
+        .save(&Clip {
+            formats: vec![FormatData {
+                name: "CF_HDROP".into(),
+                bytes: paths,
+            }],
+        })
+        .unwrap();
+    let before = serde_json::to_value(overview::storage_overview(root).unwrap()).unwrap();
+    assert_eq!(
+        before["kinds"],
+        serde_json::json!([
+            {"kind": "files", "count": 1, "bytes": file_bytes},
+            {"kind": "text", "count": 2, "bytes": 8},
+        ])
+    );
+    fs::create_dir(root.join("cache")).unwrap();
+    fs::write(root.join("cache/sample"), [0; 32]).unwrap();
+    let after = serde_json::to_value(overview::storage_overview(root).unwrap()).unwrap();
+    assert_eq!(
+        after["directory_bytes"].as_u64(),
+        before["directory_bytes"].as_u64().map(|n| n + 32)
+    );
+}
 impl Fixture {
     fn new() -> Self {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

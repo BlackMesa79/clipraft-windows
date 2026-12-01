@@ -9,6 +9,7 @@ mod dialog;
 pub(crate) use dialog::{select_archive, select_archive_folder, select_background};
 mod files;
 mod migration;
+mod overview;
 mod paths;
 mod replacement;
 mod restore;

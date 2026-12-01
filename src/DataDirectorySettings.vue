@@ -107,7 +107,7 @@ onUnmounted(() => {
 <template>
   <section class="data-directory-settings" aria-label="数据存储" :aria-busy="working">
     <template v-if="status">
-      <p>{{ status.custom ? '自定义数据目录' : '默认数据目录' }}</p>
+      <h3>{{ status.custom ? '自定义数据目录' : '默认数据目录' }}</h3>
       <p class="directory-path" data-current-directory>{{ directoryLabel(status.current) }}</p>
       <p class="detail-note"
         >历史记录、分组、收藏与设置保存在此目录。迁移前会在源目录外保留完整加密备份，切换并成功初始化后按清单清理旧源文件，请勿手工清空目录。</p
@@ -209,6 +209,10 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+h3 {
+  margin: 0 0 10px;
+  font-size: var(--font-section-size);
+}
 .directory-path {
   overflow-wrap: anywhere;
   user-select: text;
