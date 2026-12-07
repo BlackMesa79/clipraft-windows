@@ -15,6 +15,7 @@ mod compact_preview;
 mod data_directory;
 mod diag;
 mod file_actions;
+mod file_animation;
 mod file_status;
 pub mod hook;
 mod hotkey_check;
@@ -22,6 +23,7 @@ mod image_normalize;
 mod item_detail;
 mod latest_release;
 mod link_actions;
+mod local_preview_file;
 mod main_material;
 mod main_position;
 pub mod model;
@@ -756,6 +758,8 @@ fn application_builder() -> tauri::Builder<tauri::Wry> {
             move_to_group,
             item_detail,
             file_actions::file_action,
+            file_animation::check_file_animation,
+            file_animation::load_file_animation,
             link_actions::open_link,
             link_actions::open_release_page,
             latest_release::get_latest_release_tag,

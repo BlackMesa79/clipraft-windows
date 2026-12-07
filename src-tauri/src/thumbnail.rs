@@ -38,6 +38,9 @@ pub(crate) fn rich_image(bytes: &[u8]) -> Option<Vec<u8>> {
     let transparent = has_transparency(&image);
     encode_image(image.thumbnail(1600, 2400), transparent)
 }
+pub(crate) fn animation_poster(bytes: &[u8]) -> Option<Vec<u8>> {
+    encode_preview(decode_image(bytes)?)?.large_png
+}
 const FILE_LIMIT: u64 = 50 * 1024 * 1024;
 /// 仅识别支持的图片签名，不根据 blob 名称推断格式。
 pub(crate) fn preview_mime(bytes: &[u8]) -> Option<&'static str> {

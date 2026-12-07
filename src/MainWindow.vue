@@ -14,6 +14,8 @@ import './styles/main.css';
 import './styles/main-background.css';
 import { backgroundStyle, useMainBackground } from './mainBackground';
 import PreviewImage from './PreviewImage.vue';
+import FileAnimationPreview from './FileAnimationPreview.vue';
+import { canPreviewFileAnimation } from './fileAnimation';
 import RichPreview from './RichPreview.vue';
 import { createItemDetail } from './itemDetail';
 import { createCompactPreview } from './compactPreview';
@@ -560,6 +562,7 @@ function retryPage() {
 }
 const stops: UnlistenFn[] = [];
 const active = computed(() => items.value[selected.value]);
+const animationVisible = ref(!document.hidden);
 const {
   detail,
   detailError,
@@ -599,6 +602,7 @@ const {
   },
 });
 function focusMain() {
+  animationVisible.value = true;
   floatingActive.value = true;
   if (
     !compact.value &&
@@ -615,6 +619,7 @@ function blurMain() {
   if (active.value?.sensitive) conceal();
 }
 function hiddenMain() {
+  animationVisible.value = false;
   resetOnShow = false;
   conceal();
   suspendFloatingPreview();
@@ -1514,6 +1519,14 @@ onUnmounted(() => {
                     revealed ? '正在显示原图' : '图片已用马赛克遮挡，点击“显示原文”查看原图。'
                   }}</p>
                 </div>
+                <FileAnimationPreview
+                  v-else-if="animationVisible && canPreviewFileAnimation(active)"
+                  :key="active.id"
+                  :record-id="active.id"
+                  :hash="active.preview || active.thumbnail"
+                  :placeholder="active.placeholder"
+                  @loaded="invoke('preview_loaded').catch(() => {})"
+                />
                 <PreviewImage
                   v-else-if="
                     active.kind === 'image' ||

@@ -3,6 +3,8 @@ import { onMounted, onUnmounted, ref, watch, nextTick } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import PreviewImage from './PreviewImage.vue';
+import FileAnimationPreview from './FileAnimationPreview.vue';
+import { canPreviewFileAnimation } from './fileAnimation';
 import RichPreview from './RichPreview.vue';
 import type { RichPreview as RichContent } from './richPreview';
 import { kindLabel, type Item } from './history';
@@ -161,8 +163,16 @@ onUnmounted(() => {
               large
               @loaded="measureHeight"
             />
+            <FileAnimationPreview
+              v-else-if="canPreviewFileAnimation(content.item)"
+              :key="content.item.id"
+              :record-id="content.item.id"
+              :hash="content.item.preview || content.item.thumbnail"
+              :placeholder="content.item.placeholder"
+              @loaded="measureHeight"
+            />
             <PreviewImage
-              v-if="
+              v-else-if="
                 !content.item.sensitive &&
                 (content.item.kind === 'image' ||
                   content.item.preview ||

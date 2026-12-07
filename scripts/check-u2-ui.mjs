@@ -105,6 +105,16 @@ try {
       {id:'file',kind:'files',summary:'文件',formats:['CF_HDROP'],files:['C:/synthetic/report.txt'],file_status:'missing'}
     ];
     window.rows=Array.from({length:60},(_,i)=>({id:'row-'+i,kind:i===1?'files':i===2?'image':'text',summary:i===3?'合成敏感••••':'合成记录 '+i+' 用于外观和布局验收',sensitive:i===3,favorite:i%2===0,group_id:i%3===0?7:null,formats:['CF_UNICODETEXT'],files:i===1?['C:/synthetic/report.txt']:[],file_status:i===1?'missing':undefined,source_exe:'synthetic.exe',thumbnail:null}));
+    if(location.search.includes('u9-fixture')){
+      window.u9Files=['gif','webp','still','sensitive'].map(type=>({id:'u9-'+type,kind:'files',summary:'合成 '+type,formats:['CF_HDROP'],files:['C:/synthetic/'+type],thumbnail:'synthetic-thumb',sensitive:type==='sensitive'}));
+      window.u9Files[1].thumbnail=null;
+      window.rows=window.u9Files;
+      if(location.search.includes('u9-hold-gif'))window.u9Hold='u9-gif';
+      window.u9Bytes={
+        'u9-gif':'R0lGODlhIAAgAIEAANAgIAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAHgAAACwAAAAAIAAgAAAINQABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFixgzatzIsaPHjyBDihxJsqTJkyhTqlzJUmRAACH5BAEeAAEALAAAAAAgACAAgSAw0AAAAAAAAAAAAAg1AAEIHEiwoMGDCBMqXMiwocOHECNKnEixosWLGDNq3Mixo8ePIEOKHEmypMmTKFOqXMlSZEAAOw==',
+        'u9-webp':'UklGRogAAABXRUJQVlA4WAoAAAACAAAAHwAAHwAAQU5JTQYAAAAAAAAAAABBTk1GKgAAAAAAAAAAAB8AAB8AACwBAAJWUDhMEQAAAC8fwAcAB1CQQhek/4GI6H8AAEFOTUYqAAAAAAAAAAAAHwAAHwAALAEAAFZQOEwRAAAALx/ABwAHUJiCFLr/gYjofwAA'
+      };
+    }
     if(location.search.includes('fluent-fixture')){
       window.rows.forEach((item,index)=>item.created=index===59?Number.MAX_SAFE_INTEGER:Date.UTC(2026,10,18,6,36-index));
       window.rows[2].thumbnail='synthetic-thumb';
@@ -133,6 +143,20 @@ try {
         if(cmd==='reveal_item'){if(window.holdReveal)return new Promise(r=>window.releaseReveal=()=>r({text:'SYNTHETIC_SECRET_RAW',files:[],truncated:false}));return {text:'SYNTHETIC_SECRET_RAW',files:[],truncated:false};}
         if(cmd==='list_groups')return [{id:7,name:'工作',count:35},{id:8,name:'长分组名称用于检查窄窗口截断',count:2}];
         if(cmd==='last_error')return null;
+        if(cmd==='check_file_animation'){
+          if(!window.u9Bytes?.[args.id])return null;
+          if(args.id==='u9-gif')return {};
+          const canvas=document.createElement('canvas');
+          canvas.width=canvas.height=2;
+          canvas.getContext('2d').fillRect(0,0,2,2);
+          return {poster:Array.from(atob(canvas.toDataURL().split(',')[1]),value=>value.charCodeAt(0))};
+        }
+        if(cmd==='load_file_animation'){
+          if(window.u9Fail===args.id)throw Error('源文件已变化');
+          const bytes=Uint8Array.from(atob(window.u9Bytes[args.id]), value=>value.charCodeAt(0));
+          if(window.u9Hold===args.id)await new Promise(resolve=>window.u9Release=resolve);
+          return args.id==='u9-gif'?bytes.buffer:Array.from(bytes);
+        }
         if(cmd==='item_detail')return {text:'合成详情',files:[],truncated:false};
         return 1;
       }
@@ -5641,6 +5665,108 @@ try {
       '存储明细未应用表头、隔行底色、合计或数字列样式',
     );
     await capture('f1-storage-regular-light');
+  });
+  const animationImage = 'img[alt="选中文件动图预览"]';
+  const animationSource = () =>
+    evaluate(`document.querySelector(${JSON.stringify(animationImage)})?.src`);
+  const waitForAnimationRemoval = () => until(async () => !(await animationSource()), '动图未卸载');
+  const assertAnimationReleased = async (src) =>
+    assert.equal(await evaluate(`fetch(${JSON.stringify(src)}).then(()=>true,()=>false)`), false);
+  const assertNoAnimationButton = async () =>
+    assert.equal(
+      await evaluate(`[...document.querySelectorAll('button')].some(button =>
+        ['播放动图', '暂停动图', '重试播放'].includes(button.textContent.trim()))`),
+      false,
+    );
+  const waitForAnimation = () =>
+    until(
+      () => evaluate(`document.querySelector(${JSON.stringify(animationImage)})?.naturalWidth===32`),
+      '动图未解码',
+    );
+  const animationFrames = async () => {
+    const clip = await evaluate(`(() => {
+      const box=document.querySelector(${JSON.stringify(animationImage)}).getBoundingClientRect();
+      return {x:Math.round(box.left+box.width/2),y:Math.round(box.top+box.height/2),width:8,height:8,scale:1};
+    })()`);
+    const frames = new Set();
+    for (let count = 0; count < 8 && frames.size < 2; count++) {
+      const shot = await send('Page.captureScreenshot', { format: 'png', clip });
+      frames.add(shot.data);
+      await pause(125);
+    }
+    return frames.size;
+  };
+  await test('U9 GIF 自动切帧、去除播放按钮并随切换释放资源', async () => {
+    await metrics();
+    await nav('?u9-fixture');
+    await waitForAnimation();
+    await assertNoAnimationButton();
+    assert.equal(await animationFrames(), 2, 'GIF 未在页面实际切帧');
+    const src = await animationSource();
+    await click('[data-id="u9-still"]');
+    await waitForAnimationRemoval();
+    await assertAnimationReleased(src);
+    assert.equal(
+      await evaluate("window.calls.some(c=>c.cmd==='load_file_animation'&&c.args.id==='u9-still')"),
+      false,
+    );
+    await click('[data-id="u9-gif"]');
+    await waitForAnimation();
+    assert.notEqual(await animationSource(), src);
+  });
+  await test('U9 切换记录拒绝迟到载荷、源失效回退、敏感记录隔离', async () => {
+    await metrics();
+    await nav('?u9-fixture&u9-hold-gif');
+    await until(() => evaluate("typeof window.u9Release==='function'"), 'IPC 请求未挂起');
+    await evaluate("window.u9Fail='u9-webp'");
+    await click('[data-id="u9-webp"]');
+    await evaluate('window.u9Release();window.u9Hold=null');
+    await until(
+      () => evaluate("document.querySelector('.detail .large-preview img')?.naturalWidth===2"),
+      '旧记录没有存储缩略图时应显示临时首帧',
+    );
+    assert.equal(await animationSource(), undefined);
+    await assertNoAnimationButton();
+    await evaluate('window.u9Fail=null');
+    await click('[data-id="u9-still"]');
+    await click('[data-id="u9-webp"]');
+    await waitForAnimation();
+    assert.equal(await animationFrames(), 2, '动画 WebP 未在页面实际切帧');
+    const src = await animationSource();
+    await evaluate("window.emitEvent('main-hidden',null)");
+    await waitForAnimationRemoval();
+    await assertAnimationReleased(src);
+    await evaluate("window.emitEvent('main-activated',null)");
+    await waitForAnimation();
+    await click('[data-id="u9-sensitive"]');
+    await waitForAnimationRemoval();
+    assert.equal(
+      await evaluate(
+        "window.calls.some(c=>c.cmd==='check_file_animation'&&c.args.id==='u9-sensitive')",
+      ),
+      false,
+    );
+  });
+  await test('U9 紧凑浮窗自动播放、隐藏恢复和关闭清理', async () => {
+    await floatingNav('&u9-fixture');
+    await evaluate(`window.emitEvent('compact-preview-changed',{
+      generation:41,item:window.u9Files[1],detail:{text:'',files:[],truncated:false}
+    })`);
+    await waitForAnimation();
+    await assertNoAnimationButton();
+    const first = await animationSource();
+    const setHidden = (hidden) =>
+      evaluate(`Object.defineProperty(document,'hidden',{configurable:true,value:${hidden}});
+        document.dispatchEvent(new Event('visibilitychange'))`);
+    await setHidden(true);
+    await waitForAnimationRemoval();
+    await assertAnimationReleased(first);
+    await setHidden(false);
+    await waitForAnimation();
+    const reopened = await animationSource();
+    await evaluate("window.emitEvent('compact-preview-changed',null)");
+    await waitForAnimationRemoval();
+    await assertAnimationReleased(reopened);
   });
   await writeFile(
     path.join(out, 'results.json'),

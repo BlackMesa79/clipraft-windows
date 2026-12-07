@@ -2,9 +2,8 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{
     fs,
     io::{Cursor, Read},
-    path::{Component, Path, PathBuf},
+    path::PathBuf,
 };
-use windows::{core::PCWSTR, Win32::Storage::FileSystem::GetDriveTypeW};
 const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_TOTAL_READ: u64 = 40 * 1024 * 1024;
 const MAX_IMAGE_PIXELS: u64 = 16 * 1024 * 1024;
@@ -57,12 +56,6 @@ fn local_path(url: &tauri::Url) -> Result<PathBuf, &'static str> {
         return Err("不读取网络或特殊文件地址");
     }
     let path = url.to_file_path().map_err(|()| "本地图片路径无效")?;
-    let Some(Component::Prefix(prefix)) = path.components().next() else {
-        return Err("本地图片路径无效");
-    };
-    if !matches!(prefix.kind(), std::path::Prefix::Disk(_)) {
-        return Err("不读取网络或设备路径");
-    }
     let extension = path
         .extension()
         .and_then(|value| value.to_str())
@@ -74,31 +67,8 @@ fn local_path(url: &tauri::Url) -> Result<PathBuf, &'static str> {
     ) {
         return Err("仅预览受支持的本地图片文件");
     }
-    if path.components().any(|component| matches!(component, Component::Normal(name) if name.to_string_lossy().contains(':'))) {
-        return Err("不读取文件附加数据流");
-    }
-    fixed_path(&path)?;
+    crate::local_preview_file::check_path(&path)?;
     Ok(path)
-}
-fn fixed_path(path: &Path) -> Result<(), &'static str> {
-    use std::os::windows::{ffi::OsStrExt, fs::MetadataExt};
-    let volume: PathBuf = path.components().take(2).collect();
-    let wide: Vec<u16> = volume.as_os_str().encode_wide().chain([0]).collect();
-    if unsafe { GetDriveTypeW(PCWSTR(wide.as_ptr())) } != 3 {
-        return Err("仅预览本地固定磁盘图片");
-    }
-    let mut current = PathBuf::new();
-    for component in path.components() {
-        current.push(component);
-        if current.parent().is_none() {
-            continue;
-        }
-        let metadata = fs::symlink_metadata(&current).map_err(|_| "原图片已失效或无读取权限")?;
-        if metadata.file_attributes() & 0x400 != 0 {
-            return Err("不读取链接或重解析路径中的图片");
-        }
-    }
-    Ok(())
 }
 fn read_local(url: &tauri::Url, budget: &Budget) -> Result<Vec<u8>, &'static str> {
     let path = local_path(url)?;
