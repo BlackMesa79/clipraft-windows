@@ -15,6 +15,8 @@ pub(crate) struct ItemDetail {
     pub(crate) truncated: bool,
     pub(crate) files: Vec<FileDetail>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) note: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) rich: Option<crate::rich_preview::Preview>,
 }
 pub(crate) fn from_clip(clip: &model::Clip) -> ItemDetail {
@@ -35,6 +37,7 @@ pub(crate) fn from_clip(clip: &model::Clip) -> ItemDetail {
         text,
         truncated,
         files,
+        note: None,
     }
 }
 

@@ -452,6 +452,7 @@ mod tests {
             generation,
             item: ItemView::default(),
             detail: ItemDetail {
+                note: None,
                 rich: None,
                 image: None,
                 text: String::new(),
@@ -516,6 +517,7 @@ mod tests {
             generation,
             item: ItemView::default(),
             detail: ItemDetail {
+                note: None,
                 rich: None,
                 image: None,
                 text: String::new(),
@@ -574,6 +576,7 @@ mod tests {
             generation: state.generation.load(Ordering::Acquire),
             item: ItemView::default(),
             detail: ItemDetail {
+                note: None,
                 rich: None,
                 image: None,
                 text: "synthetic".into(),
@@ -623,6 +626,7 @@ mod tests {
             generation,
             item: ItemView::default(),
             detail: ItemDetail {
+                note: None,
                 rich: None,
                 image: None,
                 text: String::new(),

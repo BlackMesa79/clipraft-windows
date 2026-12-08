@@ -246,10 +246,10 @@ try {
   assert.deepEqual(
     await evaluate(`[
       document.querySelector('.file-detail .file-heading strong')?.textContent,
-      document.querySelector('.file-detail .file-parent')?.textContent,
-      document.querySelector('.file-detail .file-parent')?.title,
+      document.querySelector('.file-source-card .file-path')?.textContent,
+      document.querySelector('.file-source-card .file-actions') === null,
     ]`),
-    ['image.png', 'C:/synthetic', 'C:/synthetic/image.png'],
+    ['image.png', 'C:/synthetic/image.png', true],
   );
   await capture('file-revealed');
   await button('隐藏原文');
@@ -314,7 +314,7 @@ try {
     '紧凑浮窗未显示图片文件',
   );
   assert.equal(await evaluate("document.querySelector('.floating-preview img').naturalWidth"), 240);
-  assert.equal(await evaluate("document.querySelectorAll('.floating-files li').length"), 0);
+  assert.equal(await evaluate("document.querySelectorAll('.file-source-card li').length"), 0);
   check('紧凑浮窗对文件类型的图片同样显示马赛克，仍隐藏文件路径');
   const result = {
     passed: checks.length,

@@ -401,9 +401,9 @@ fn detection_writes_state_deadline_and_v4() {
     assert!((now + 600_000..=unix_millis() + 600_000).contains(&deadline.unwrap()));
     assert_eq!(
         s.conn
-            .query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+            .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        4
+        migrations::VERSION
     );
 }
 #[test]

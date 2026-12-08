@@ -4,17 +4,26 @@ import type { Item } from './history';
 import type { RichPreview } from './richPreview';
 import { createDetailImage } from './detailImage';
 
-interface Detail {
+export interface DetailFile {
+  path: string;
+  exists: boolean | null;
+  is_directory?: boolean | null;
+}
+
+export interface Detail {
   rich?: RichPreview;
   image?: number[];
   text: string;
   truncated: boolean;
-  files: { path: string; exists: boolean | null; is_directory?: boolean | null }[];
+  files: DetailFile[];
+  note?: string;
 }
+
 interface DetailContext {
   active(): Item | undefined;
   compact(): boolean;
   resetScroll(): void;
+  readImageNote?(id: string): Promise<string | null>;
 }
 interface ItemDetailController {
   detail: Ref<Detail | null>;
@@ -22,6 +31,7 @@ interface ItemDetailController {
   detailLoading: Ref<boolean>;
   revealed: Ref<boolean>;
   imageSource: Ref<string>;
+  imageNote: Ref<string | null>;
   invalidateDetail(): void;
   conceal(): void;
   revealDetail(): Promise<void>;
@@ -35,11 +45,13 @@ export function createItemDetail(context: DetailContext): ItemDetailController {
   const detail = ref<Detail | null>(null),
     detailError = ref(''),
     detailLoading = ref(false);
+  const imageNote = ref<string | null>(null);
   const revealed = ref(false);
   const { imageSource, replaceImage } = createDetailImage();
   function setDetail(result: Detail | null): void {
     replaceImage(result?.image);
     detail.value = result;
+    imageNote.value = null;
   }
   let generation = 0;
   function invalidateDetail(): void {
@@ -83,9 +95,22 @@ export function createItemDetail(context: DetailContext): ItemDetailController {
     detailLoading.value = !!id;
     if (!id || (context.active()?.kind === 'image' && !context.active()?.sensitive)) {
       detailLoading.value = false;
+      if (id && context.readImageNote) void fetchImageNote(id, request, context.readImageNote);
       return;
     }
     await fetchDetail(id, request);
+  }
+  async function fetchImageNote(
+    id: string,
+    request: number,
+    read: (id: string) => Promise<string | null>,
+  ): Promise<void> {
+    try {
+      const note = await read(id);
+      if (request === generation) imageNote.value = typeof note === 'string' ? note : null;
+    } catch {
+      if (request === generation) imageNote.value = null;
+    }
   }
   async function fetchDetail(id: string, request: number): Promise<void> {
     try {
@@ -103,6 +128,7 @@ export function createItemDetail(context: DetailContext): ItemDetailController {
     detailLoading,
     revealed,
     imageSource,
+    imageNote,
     invalidateDetail,
     conceal,
     revealDetail,

@@ -62,9 +62,9 @@ fn source_columns_roundtrip_and_reopen_v4() {
     assert_eq!(row.source_title, src.title);
     assert_eq!(
         s.conn
-            .query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+            .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        4
+        migrations::VERSION
     );
     assert!(!fs::read_dir(&root.0).unwrap().any(|p| p
         .unwrap()

@@ -109,20 +109,20 @@
 [data-skin='fluent'] .context-menu button {
   min-height: var(--control-min-height);
 }
+[data-skin='fluent'] .main-window .context-menu--with-icons button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+[data-skin='fluent'] .context-menu--with-icons button > .ui-icon {
+  width: 15px;
+  height: 15px;
+}
+[data-skin='fluent'] .context-menu--with-icons .menu-chevron {
+  margin-inline-start: auto;
+}
 [data-skin='fluent'] .context-menu .delete-record {
   color: var(--danger);
-}
-[data-skin='fluent'] .floating-preview header {
-  padding: 10px 14px;
-}
-[data-skin='fluent'] .floating-title {
-  margin: 0;
-  font-size: var(--font-body-size);
-  font-weight: 600;
-  color: var(--text);
-}
-[data-skin='fluent'] .floating-content {
-  padding: 14px;
 }
 [data-skin='fluent'] .floating-shell .preview-arrow::after {
   background: var(--surface);

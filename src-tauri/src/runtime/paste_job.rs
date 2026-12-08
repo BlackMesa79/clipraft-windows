@@ -23,6 +23,22 @@ struct PasteTask<'a> {
 }
 
 impl PasteTask<'_> {
+    fn current_record(
+        &self,
+        action: impl FnOnce() -> Result<paster::PasteStatus>,
+    ) -> Result<paster::PasteStatus> {
+        // 正文替换在同一锁内提交并更新粘贴代号，已加载的载荷须在实际副作用前复核。
+        let _edit = self
+            .state
+            .paste_edit
+            .lock()
+            .map_err(|_| anyhow!("粘贴状态不可用"))?;
+        if !self.intent.is_current() {
+            return Ok(paster::PasteStatus::Superseded);
+        }
+        action()
+    }
+
     fn report_failure(&self, error: anyhow::Error) {
         if self.intent.is_current() {
             crate::app_events::record(
@@ -97,7 +113,12 @@ impl PasteTask<'_> {
     fn step(&mut self, stage: paster::PasteStage) -> Result<paster::PasteStatus> {
         match stage {
             paster::PasteStage::Load => self.load()?,
-            paster::PasteStage::Write => self.write()?,
+            paster::PasteStage::Write => {
+                return self.current_record(|| {
+                    self.write()?;
+                    Ok(paster::PasteStatus::Complete)
+                });
+            }
             paster::PasteStage::Wait => {
                 diag::snapshot("before_wait");
                 return paster::wait_for_release(&self.intent);
@@ -117,19 +138,24 @@ impl PasteTask<'_> {
                 return prepared;
             }
             paster::PasteStage::Inject => {
-                return paster::inject(self.request.target, &self.intent, self.expected_focus)
+                return self.current_record(|| {
+                    paster::inject(self.request.target, &self.intent, self.expected_focus)
+                })
             }
-            paster::PasteStage::Touch => {
-                let mut storage = self
-                    .state
-                    .storage
-                    .lock()
-                    .map_err(|_| anyhow!("存储不可用"))?;
-                match &self.request.content {
-                    PasteContent::Item(id) => storage.touch(id)?,
-                    PasteContent::Merged { ids, .. } => storage.touch_many(ids)?,
-                }
-            }
+            paster::PasteStage::Touch => return self.touch(),
+        }
+        Ok(paster::PasteStatus::Complete)
+    }
+
+    fn touch(&self) -> Result<paster::PasteStatus> {
+        let mut storage = self
+            .state
+            .storage
+            .lock()
+            .map_err(|_| anyhow!("存储不可用"))?;
+        match &self.request.content {
+            PasteContent::Item(id) => storage.touch(id)?,
+            PasteContent::Merged { ids, .. } => storage.touch_many(ids)?,
         }
         Ok(paster::PasteStatus::Complete)
     }
@@ -278,5 +304,26 @@ mod tests {
             paster::PasteStatus::Superseded
         );
         assert!(task.clip.is_none());
+    }
+
+    #[test]
+    fn replacement_cancels_cached_content_before_clipboard_side_effects() {
+        let fixture = Fixture::new("paste-edited-record");
+        let state = fixture.state();
+        let generation = AtomicU64::new(7);
+        let mut task = PasteTask {
+            state: &state,
+            request: request(),
+            intent: paster::PasteIntent::new(&generation, 7),
+            clip: Some(Clip::default()),
+            expected_focus: None,
+        };
+        {
+            let _edit = state.paste_edit.lock().unwrap();
+            generation.store(8, Ordering::Release);
+        }
+        for stage in [paster::PasteStage::Write, paster::PasteStage::Inject] {
+            assert_eq!(task.step(stage).unwrap(), paster::PasteStatus::Superseded);
+        }
     }
 }

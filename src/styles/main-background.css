@@ -11,7 +11,7 @@
       .list,
       .detail,
       .detail-bottom,
-      .preview-content,
+      .detail-card,
       .main-statusbar
     ) {
     border-color: transparent;
@@ -51,7 +51,7 @@
   :root[data-skin='fluent'] .main-window[data-custom-background] .detail {
     background-color: transparent;
   }
-  :root[data-skin='fluent'] .main-window[data-custom-background] .preview-content {
+  :root .main-window[data-custom-background] .detail-card {
     background-color: var(--wallpaper-preview-fill);
   }
   :root[data-skin='fluent'] .main-window[data-custom-background].cards-layout:not(.compact) {

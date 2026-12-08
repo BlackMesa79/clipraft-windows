@@ -10,6 +10,16 @@ pub(super) struct Detection {
     ttl: i64,
 }
 impl Detection {
+    pub(super) fn preserve_for_text(text: &str, settings: &Settings) -> Self {
+        let mut hits = sensitive::detect(text, settings.sensitive_high_entropy);
+        if hits.is_empty() {
+            hits.push(Hit {
+                rule: "manual".into(),
+                range: 0..text.len(),
+            });
+        }
+        Self::new(text, hits, settings.sensitive_ttl_minutes)
+    }
     pub(super) fn for_clip(clip: &Clip, settings: &Settings) -> Option<Self> {
         if !settings.sensitive_detection || !matches!(clip.kind(), "text" | "rich") {
             return None;
@@ -54,6 +64,15 @@ fn write_sensitive(
         |row| row.get(0),
     )?;
     let expiry = if unlimited { None } else { expiry };
+    write_mark(conn, id, data, expiry)
+}
+
+pub(super) fn write_mark(
+    conn: &Connection,
+    id: &str,
+    data: &Detection,
+    expiry: Option<i64>,
+) -> Result<()> {
     let json: String = conn.query_row("SELECT view FROM items WHERE id=?1", [id], |r| r.get(0))?;
     let mut view: serde_json::Map<String, serde_json::Value> =
         serde_json::from_str(&json).context("已存记录视图不是有效 JSON 对象")?;

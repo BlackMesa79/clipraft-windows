@@ -63,6 +63,8 @@ pub(super) fn state(root: &std::path::Path) -> State {
         history_gate: history_gate::Gate::default(),
         panel_serial: AtomicU64::new(0),
         storage: Mutex::new(storage),
+        paste_edit: Mutex::new(()),
+        editor: crate::record_commands::EditorSession::default(),
         capture_context: Mutex::new(None),
         retention_policy: Mutex::new(old.retention_policy()),
         hide_on_blur: AtomicBool::new(old.hide_on_blur),

@@ -25,6 +25,11 @@ import { shortcutLabel, type Settings, type SettingOptions } from './settings';
 import { useAppearance } from './useAppearance';
 import { useUpdates } from './updates';
 import ContextMenu from './ContextMenu.vue';
+import DetailCard from './DetailCard.vue';
+import FileSourceCard from './FileSourceCard.vue';
+import RecordEditorDialog from './RecordEditorDialog.vue';
+import RecordNoteCard from './RecordNoteCard.vue';
+import { offersTextEditor, type EditorTarget, type RecordSaveResult } from './recordEditor';
 import GroupSidebar from './GroupSidebar.vue';
 import UiIcon from './UiIcon.vue';
 import { groupColorStyle } from './groupColors';
@@ -37,8 +42,7 @@ import {
 import { brandName } from './brand';
 import brandIcon from './assets/brand.svg?inline';
 import {
-  filename,
-  kindLabel,
+  previewTitle,
   type Item,
   type HistoryFilter,
   type HistoryKind,
@@ -81,10 +85,6 @@ const backgroundStyles = computed(() => {
 let appearanceGeneration = 0;
 let materialSync = Promise.resolve();
 let savedAnchor: { id: string; offset: number } | undefined;
-function fileParent(path: string): string {
-  const leaf = filename(path);
-  return path.slice(0, path.length - leaf.length).replace(/[\\/]+$/, '') || path;
-}
 function rememberAnchor() {
   const list = listRoot.value;
   const top = list?.getBoundingClientRect().top ?? 0;
@@ -233,6 +233,7 @@ const mutationBusy = ref(false),
   groupInteracting = ref(false),
   groupMenuOpen = ref(false);
 const organizing = computed(() => mutationBusy.value || groupInteracting.value);
+const recordEditor = ref<EditorTarget>();
 const selectedItems = computed(() => {
   const selection = explicitSelection.value;
   if (selection) return [...selection.values()];
@@ -496,7 +497,7 @@ function historyChanged() {
   invalidateFloatingPreview();
   contextMenu.value = null;
   void loadGroups();
-  if (deleting.value || mutationBusy.value) deferredHistory = true;
+  if (deleting.value || mutationBusy.value || recordEditor.value) deferredHistory = true;
   else if (!searchTimer && !composing.value) void load();
 }
 function contextPaste() {
@@ -562,6 +563,20 @@ function retryPage() {
 }
 const stops: UnlistenFn[] = [];
 const active = computed(() => items.value[selected.value]);
+const editorUnavailable = computed(
+  () =>
+    !!(
+      settingsOpen.value ||
+      organizing.value ||
+      deleting.value ||
+      pendingDelete.value ||
+      busy.value
+    ),
+);
+const singleRecord = computed(
+  () => selectedIds.value.size === 1 && !!active.value && selectedIds.value.has(active.value.id),
+);
+const canEditRecord = computed(() => singleRecord.value && offersTextEditor(active.value));
 const animationVisible = ref(!document.hidden);
 const {
   detail,
@@ -569,6 +584,7 @@ const {
   detailLoading,
   revealed,
   imageSource,
+  imageNote,
   conceal,
   revealDetail,
   loadDetail,
@@ -576,10 +592,86 @@ const {
 } = createItemDetail({
   active: () => active.value,
   compact: () => compact.value,
+  readImageNote: (id) => invoke<string | null>('preview_record_note', { id }),
   resetScroll: () => {
     if (detailRoot.value) detailRoot.value.scrollTop = 0;
   },
 });
+const recordNote = computed(() =>
+  active.value?.sensitive && !revealed.value ? undefined : (detail.value?.note ?? imageNote.value),
+);
+
+function newRecord(): void {
+  if (editorUnavailable.value) return;
+  contextMenu.value = null;
+  suspendFloatingPreview();
+  recordEditor.value = { mode: 'create' };
+}
+
+function editRecord(mode: 'text' | 'note'): void {
+  const item = active.value;
+  if (!item || !singleRecord.value || editorUnavailable.value) return;
+  if (mode === 'text' && !canEditRecord.value) return;
+  contextMenu.value = null;
+  suspendFloatingPreview();
+  recordEditor.value = { mode, id: item.id, sensitive: !!item.sensitive };
+}
+
+function markEditorPrivate(): void {
+  if (recordEditor.value && recordEditor.value.mode !== 'create')
+    recordEditor.value.sensitive = true;
+}
+
+function dismissRecordEditor(): void {
+  recordEditor.value = undefined;
+  floatingActive.value = animationVisible.value;
+  if (deferredHistory) {
+    deferredHistory = false;
+    void load();
+  }
+}
+
+async function editorSaved(result: RecordSaveResult): Promise<void> {
+  if (result.status === 'duplicate') return;
+  const created = recordEditor.value?.mode === 'create';
+  recordEditor.value = undefined;
+  deferredHistory = false;
+  if ((await focusEditorRecord(result.id)) && created) explicitSelection.value = null;
+  if (result.status === 'saved' && result.warning) error.value = result.warning;
+}
+
+async function focusEditorRecord(id: string): Promise<boolean> {
+  const generation = listGeneration;
+  let target: string | undefined;
+  try {
+    const matches = await invoke<boolean>('record_matches_filter', {
+      id,
+      filter: listFilter.value,
+    });
+    if (generation === listGeneration && matches) target = id;
+  } catch (failure) {
+    error.value = '无法定位记录：' + String(failure);
+  }
+  resetOnShow = false;
+  await load(target);
+  floatingActive.value = animationVisible.value;
+  if (!target || target !== active.value?.id) return false;
+  focusSelectedRecord();
+  return true;
+}
+
+async function editorLocate(id: string): Promise<void> {
+  recordEditor.value = undefined;
+  deferredHistory = false;
+  explicitSelection.value = null;
+  query.value = '';
+  kind.value = null;
+  view.value = 'all';
+  await nextTick();
+  clearTimeout(searchTimer);
+  searchTimer = undefined;
+  await focusEditorRecord(id);
+}
 function visibilityChanged() {
   if (document.hidden) hiddenMain();
   else focusMain();
@@ -594,7 +686,7 @@ const {
 } = createCompactPreview({
   active: () => active.value,
   compact: () => compact.value,
-  settingsOpen: () => settingsOpen.value,
+  settingsOpen: () => settingsOpen.value || !!recordEditor.value,
   listRoot: () => listRoot.value,
   recordElement,
   reportError: (message) => {
@@ -622,6 +714,8 @@ function hiddenMain() {
   animationVisible.value = false;
   resetOnShow = false;
   conceal();
+  if (recordEditor.value && recordEditor.value.mode !== 'create' && recordEditor.value.sensitive)
+    dismissRecordEditor();
   suspendFloatingPreview();
 }
 watch([active, compact, settingsOpen, floatingActive], syncFloatingPreview);
@@ -638,13 +732,17 @@ interface RefreshedPage {
   refreshed: Item[];
   more: boolean;
 }
-function refreshTargetId(deletion: DeletionPosition | undefined): string | undefined {
-  return resetOnShow ? undefined : (deletion?.id ?? active.value?.id);
+function refreshTargetId(
+  deletion: DeletionPosition | undefined,
+  target?: string,
+): string | undefined {
+  return resetOnShow ? undefined : (target ?? deletion?.id ?? active.value?.id);
 }
 async function refreshPages(
   generation: number,
   targetCount: number,
   deletion: DeletionPosition | undefined,
+  target?: string,
 ): Promise<RefreshedPage | undefined> {
   const refreshed: Item[] = [];
   let more = true;
@@ -658,10 +756,10 @@ async function refreshPages(
     if (generation !== listGeneration) return;
     refreshed.push(...page);
     more = page.length === PAGE_SIZE;
-    const id = refreshTargetId(deletion);
+    const id = refreshTargetId(deletion, target);
     if (
       refreshed.length >= targetCount &&
-      (deletion || !id || refreshed.some((item) => item.id === id))
+      ((!target && deletion) || !id || refreshed.some((item) => item.id === id))
     )
       break;
   }
@@ -685,13 +783,16 @@ async function refreshExplicitSelection(generation: number): Promise<void> {
       error.value = '多选记录刷新失败：' + String(failure);
   }
 }
-function refreshSelectionPosition(deletion: DeletionPosition | undefined): {
+function refreshSelectionPosition(
+  deletion: DeletionPosition | undefined,
+  target?: string,
+): {
   resetSelection: boolean;
   id: string | undefined;
   oldIndex: number;
 } {
   const resetSelection = resetOnShow && !!settings.value?.select_first_on_show;
-  const retainedId = deletion ? deletion.id : active.value?.id;
+  const retainedId = target ?? (deletion ? deletion.id : active.value?.id);
   const id = resetSelection ? undefined : retainedId;
   const oldIndex = resetSelection ? 0 : (deletion?.index ?? selected.value);
   return { resetSelection, id, oldIndex };
@@ -699,9 +800,10 @@ function refreshSelectionPosition(deletion: DeletionPosition | undefined): {
 function applyRefreshedPage(
   result: RefreshedPage,
   deletion: DeletionPosition | undefined,
+  target?: string,
 ): boolean {
   const { refreshed, more } = result;
-  const { resetSelection, id, oldIndex } = refreshSelectionPosition(deletion);
+  const { resetSelection, id, oldIndex } = refreshSelectionPosition(deletion, target);
   resetOnShow = false;
   restoreActiveRecord(refreshed, id, oldIndex);
   if (afterDelete === deletion) afterDelete = undefined;
@@ -717,7 +819,7 @@ async function restoreRefreshScroll(generation: number, scrollTop: number): Prom
 function refreshTargetCount(): number {
   return resetOnShow ? PAGE_SIZE : Math.max(PAGE_SIZE, afterDelete?.count ?? items.value.length);
 }
-async function load() {
+async function load(target?: string) {
   conceal();
   const generation = ++listGeneration,
     targetCount = refreshTargetCount();
@@ -727,11 +829,11 @@ async function load() {
   pageError.value = '';
   try {
     const [result] = await Promise.all([
-      refreshPages(generation, targetCount, deletion),
+      refreshPages(generation, targetCount, deletion, target),
       refreshExplicitSelection(generation),
     ]);
     if (!result || generation !== listGeneration) return;
-    const resetSelection = applyRefreshedPage(result, deletion);
+    const resetSelection = applyRefreshedPage(result, deletion, target);
     await restoreRefreshScroll(generation, resetSelection ? 0 : scrollTop);
   } catch (e) {
     if (generation === listGeneration) {
@@ -772,10 +874,6 @@ async function runFileAction(action: 'open' | 'reveal', index: number) {
   }
 }
 const canOpenLink = computed(() => !!active.value?.is_link && !active.value.sensitive);
-const canOpenSingleFile = computed(
-  () =>
-    active.value?.kind === 'files' && !active.value.sensitive && active.value.files.length === 1,
-);
 async function openLink(): Promise<void> {
   const id = contextMenu.value?.id ?? active.value?.id;
   if (!id || !canOpenLink.value || fileActionBlocked.value) return;
@@ -859,6 +957,7 @@ function keyboardInputBlocked(event: KeyboardEvent): boolean {
   return event.defaultPrevented || event.isComposing || composing.value || event.keyCode === 229;
 }
 async function keydown(event: KeyboardEvent): Promise<void> {
+  if (recordEditor.value) return;
   if (settingsOpen.value && settingsRecording.value) return;
   if (keyboardInputBlocked(event)) return;
   if (menuInteracting.value) {
@@ -1125,6 +1224,7 @@ onMounted(async () => {
     stops.push(await listen('main-activated', focusMain));
     stops.push(
       await listen('open-settings', () => {
+        if (recordEditor.value) return;
         conceal();
         settingsOpen.value = true;
         contextMenu.value = null;
@@ -1300,21 +1400,30 @@ onUnmounted(() => {
       </GroupSidebar>
       <section class="main-content">
         <div v-if="!settingsOpen" class="search-tools">
-          <div class="searchbox"
-            ><UiIcon name="search" /><input
-              ref="searchInput"
-              v-model="query"
-              type="search"
-              aria-label="搜索历史"
-              placeholder="搜索文本、文件或拼音…"
-              title="Ctrl+F 搜索；↑/↓进入记录；列表中←/→切类型，Ctrl+↑/↓切分组"
-              autocomplete="off"
-              :readonly="mutationBusy"
-              :disabled="deleting || groupInteracting || !!pendingDelete"
-              @compositionstart="compositionStart"
-              @compositionend="compositionEnd"
-            /><kbd>Ctrl+F</kbd></div
-          >
+          <div class="record-search-bar">
+            <div class="searchbox"
+              ><UiIcon name="search" /><input
+                ref="searchInput"
+                v-model="query"
+                type="search"
+                aria-label="搜索历史"
+                placeholder="搜索文本、文件、备注或拼音…"
+                title="Ctrl+F 搜索；↑/↓进入记录；列表中←/→切类型，Ctrl+↑/↓切分组"
+                autocomplete="off"
+                :readonly="mutationBusy"
+                :disabled="deleting || groupInteracting || !!pendingDelete"
+                @compositionstart="compositionStart"
+                @compositionend="compositionEnd"
+              /><kbd>Ctrl+F</kbd></div
+            >
+            <button
+              type="button"
+              class="record-new"
+              :disabled="editorUnavailable"
+              @click="newRecord"
+              ><UiIcon name="plus" />新建记录</button
+            >
+          </div>
           <label
             v-if="compact"
             class="compact-groups"
@@ -1414,11 +1523,16 @@ onUnmounted(() => {
           :all-sensitive-kept="selectedItems.every((item) => item.sensitive && !item.expires_at)"
           :files="active?.kind === 'files' && !active.sensitive ? active.files : undefined"
           :can-open-link="canOpenLink && selectedIds.size === 1"
+          :can-edit-text="canEditRecord"
+          :can-edit-note="singleRecord"
+          :has-note="!!recordNote"
           :link-busy="!!fileActionBlocked"
           :selected-count="selectedIds.size"
           :merge-blocked-count="mergeBlockedCount"
           :merge-separator="settings?.merge_paste_separator"
           @open-link="openLink"
+          @edit-text="editRecord('text')"
+          @edit-note="editRecord('note')"
           @open-file="runFileAction('open', $event)"
           @reveal-file="runFileAction('reveal', $event)"
           @sensitive="changeItems('set_sensitive')"
@@ -1480,28 +1594,44 @@ onUnmounted(() => {
                   >显示原文</button
                 ><button v-else type="button" @click="loadDetail">隐藏原文</button></div
               >
-              <div class="detail-caption detail-header"
-                ><span>{{ detail?.rich ? '图文' : kindLabel(active) }}预览</span
-                ><button
-                  type="button"
-                  class="preview-refresh icon-button"
-                  aria-label="刷新状态"
-                  title="刷新状态"
-                  :disabled="detailLoading"
-                  @click="loadDetail"
-                  ><UiIcon name="refresh" /><span class="sr-only">刷新状态</span></button
-                ></div
-              ><div
+              <DetailCard
                 class="preview-content"
-                :class="{ 'files-preview-content': active.kind === 'files' }"
-                ><h2 v-if="active.kind === 'files'" class="preview-title files-preview-title">{{
-                  detail?.files.length ? detail.files.length + ' 个项目' : '文件记录'
-                }}</h2
-                ><h2
-                  v-else-if="!active.sensitive && active.kind !== 'image' && !active.is_link"
-                  class="preview-title"
-                  >{{ active.summary }}</h2
-                >
+                :title="previewTitle(active, detail?.rich)"
+                icon="eye"
+              >
+                <template #actions>
+                  <div class="record-preview-actions">
+                    <button
+                      v-if="canEditRecord"
+                      type="button"
+                      class="icon-button"
+                      aria-label="编辑文本"
+                      title="编辑文本"
+                      :disabled="editorUnavailable"
+                      @click="editRecord('text')"
+                      ><UiIcon name="edit"
+                    /></button>
+                    <button
+                      v-if="singleRecord && !recordNote"
+                      type="button"
+                      class="icon-button"
+                      aria-label="添加备注"
+                      title="添加备注"
+                      :disabled="editorUnavailable"
+                      @click="editRecord('note')"
+                      ><UiIcon name="note"
+                    /></button>
+                    <button
+                      type="button"
+                      class="preview-refresh icon-button"
+                      aria-label="刷新状态"
+                      title="刷新状态"
+                      :disabled="detailLoading"
+                      @click="loadDetail"
+                      ><UiIcon name="refresh" /><span class="sr-only">刷新状态</span></button
+                    >
+                  </div>
+                </template>
                 <div
                   v-if="active.sensitive && (active.kind === 'image' || imageSource)"
                   class="sensitive-image"
@@ -1559,34 +1689,32 @@ onUnmounted(() => {
                       <pre class="text-detail">{{ detail.text || '此记录没有纯文本内容' }}</pre>
                     </template>
                   </template>
-                  <ul v-if="active.kind === 'files'" class="file-detail">
-                    <li v-for="(file, index) in detail.files" :key="file.path" class="file-entry"
-                      ><div class="file-copy"
-                        ><div class="file-heading"
-                          ><strong :title="file.path">{{ filename(file.path) }}</strong
-                          ><span :class="['file-status', { missing: file.exists !== true }]">{{
-                            file.exists === true
-                              ? '存在'
-                              : file.exists === false
-                                ? '已失效'
-                                : '无法检查'
-                          }}</span></div
-                        ><small class="file-parent" :title="file.path">{{
-                          fileParent(file.path)
-                        }}</small></div
-                      ><div v-if="!active.sensitive && !canOpenSingleFile" class="file-actions"
-                        ><button
-                          type="button"
-                          :aria-label="'打开 ' + filename(file.path)"
-                          :disabled="fileActionBusy || file.exists === false"
-                          @click="runFileAction('open', index)"
-                          >打开</button
-                        ></div
-                      ></li
-                    >
-                  </ul>
-                </template></div
-              >
+                  <p
+                    v-else-if="
+                      active.kind === 'files' &&
+                      !active.thumbnail &&
+                      !active.preview &&
+                      !active.placeholder
+                    "
+                    class="detail-note"
+                    >此记录没有可显示的缩略图。</p
+                  >
+                </template>
+              </DetailCard>
+              <RecordNoteCard
+                v-if="recordNote"
+                :note="recordNote"
+                :editable="singleRecord && !editorUnavailable"
+                @edit="editRecord('note')"
+              />
+              <FileSourceCard
+                v-if="active.kind === 'files' && detail"
+                :files="detail.files"
+                :read-only="active.sensitive"
+                :blocked="!!fileActionBlocked || detailLoading"
+                @open="runFileAction('open', $event)"
+                @reveal="runFileAction('reveal', $event)"
+              />
             </div>
             <div class="detail-bottom">
               <div class="detail-origin"
@@ -1614,21 +1742,6 @@ onUnmounted(() => {
                     :disabled="!!fileActionBlocked"
                     @click="openLink"
                     >打开链接</button
-                  >
-                </div>
-                <div v-if="canOpenSingleFile" class="single-file-actions preview-secondary">
-                  <button
-                    type="button"
-                    :title="detail?.files[0]?.is_directory ? '打开目录' : '用默认应用打开'"
-                    :aria-label="detail?.files[0]?.is_directory ? '打开目录' : '用默认应用打开'"
-                    :disabled="
-                      !!fileActionBlocked ||
-                      detailLoading ||
-                      !detail ||
-                      detail.files[0]?.exists === false
-                    "
-                    @click="runFileAction('open', 0)"
-                    >{{ detail?.files[0]?.is_directory ? '打开目录' : '打开文件' }}</button
                   >
                 </div>
               </div>
@@ -1670,5 +1783,13 @@ onUnmounted(() => {
         >粘贴选中项 ↵</button
       >
     </footer>
+    <RecordEditorDialog
+      v-if="recordEditor"
+      :target="recordEditor"
+      @private="markEditorPrivate"
+      @cancel="dismissRecordEditor"
+      @saved="editorSaved"
+      @locate="editorLocate"
+    />
   </main>
 </template>

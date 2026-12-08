@@ -150,7 +150,12 @@ fn seal(
 pub fn decrypt(key: &[u8; 32], id: &str, bytes: &[u8]) -> Result<Vec<u8>> {
     decrypt_with_limit(key, id, bytes, MAX_PLAIN_BYTES)
 }
-fn decrypt_with_limit(key: &[u8; 32], id: &str, bytes: &[u8], limit: usize) -> Result<Vec<u8>> {
+pub(super) fn decrypt_with_limit(
+    key: &[u8; 32],
+    id: &str,
+    bytes: &[u8],
+    limit: usize,
+) -> Result<Vec<u8>> {
     if bytes.len() < BLOB_OVERHEAD as usize {
         bail!("对象格式无效");
     }

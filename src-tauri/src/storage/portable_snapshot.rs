@@ -1,6 +1,6 @@
 //! 跨账户快照的设置边界；只修改独立快照，不应用运行时设置。
-use super::Storage;
-use anyhow::Result;
+use super::{migrations, Storage};
+use anyhow::{bail, Result};
 use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
 use zeroize::Zeroizing;
@@ -54,6 +54,15 @@ impl Storage {
         );
         conn.pragma_update(None, "key", format!("x'{}'", hex.as_str()))?;
         let tx = conn.transaction()?;
+        let version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        match version {
+            migrations::PRE_EDITOR_VERSION => {
+                tx.execute_batch(migrations::EDITOR_SCHEMA)?;
+                tx.pragma_update(None, "user_version", migrations::VERSION)?;
+            }
+            migrations::VERSION => {}
+            _ => bail!("快照数据库版本不兼容"),
+        }
         let keys = {
             let mut query = tx.prepare("SELECT key FROM settings")?;
             let rows = query.query_map([], |row| row.get::<_, String>(0))?;

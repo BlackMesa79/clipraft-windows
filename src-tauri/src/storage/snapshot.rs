@@ -9,13 +9,23 @@ const COPY_BUFFER_BYTES: usize = 1024 * 1024;
 impl Storage {
     /// 恢复前只读核验，不执行迁移、到期清理或设置副作用。
     pub fn verify_snapshot(root: &Path, master: &[u8; 32]) -> Result<()> {
-        Self::verify_snapshot_with_check(root, master, || Ok(()))
+        Self::verify_snapshot_version(root, master, super::migrations::VERSION, || Ok(()))
+            .map(|_| ())
     }
     pub(crate) fn verify_snapshot_with_check(
         root: &Path,
         master: &[u8; 32],
         check: impl Fn() -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<i64> {
+        Self::verify_snapshot_version(root, master, super::migrations::PRE_EDITOR_VERSION, check)
+    }
+
+    fn verify_snapshot_version(
+        root: &Path,
+        master: &[u8; 32],
+        minimum: i64,
+        check: impl Fn() -> Result<()>,
+    ) -> Result<i64> {
         check()?;
         let conn = rusqlite::Connection::open_with_flags(
             root.join("history.db"),
@@ -29,7 +39,7 @@ impl Storage {
         );
         conn.pragma_update(None, "key", format!("x'{}'", hex.as_str()))?;
         let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version != super::migrations::VERSION {
+        if !(minimum..=super::migrations::VERSION).contains(&version) {
             bail!("快照数据库版本不兼容");
         }
         let integrity: String = conn.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
@@ -55,7 +65,8 @@ impl Storage {
                 bail!("快照对象内容哈希不一致");
             }
         }
-        check()
+        check()?;
+        Ok(version)
     }
     /// 调用方须持续持有存储互斥锁；目标必须是尚不存在的独立目录。
     /// 失败时保留不完整目标供调用方按任务所有权处理，不改动源数据。

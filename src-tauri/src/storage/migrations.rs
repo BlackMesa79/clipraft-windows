@@ -7,7 +7,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const VERSION: i64 = 4;
+pub const VERSION: i64 = 5;
+pub(super) const PRE_EDITOR_VERSION: i64 = 4;
+pub(super) const EDITOR_SCHEMA: &str = include_str!("record_editor.sql");
 const V0: &str = "CREATE TABLE items(id TEXT PRIMARY KEY, view TEXT NOT NULL, touched INTEGER NOT NULL);
 CREATE TABLE formats(item TEXT NOT NULL REFERENCES items(id), name TEXT NOT NULL, inline BLOB, blob TEXT, PRIMARY KEY(item,name));";
 const V1: &str = "CREATE TABLE groups(id INTEGER PRIMARY KEY, name TEXT NOT NULL, sort INTEGER NOT NULL, created INTEGER NOT NULL);
@@ -124,6 +126,7 @@ pub(super) fn upgrade(
                     CREATE INDEX items_expiry ON items(expires_at) WHERE expires_at IS NOT NULL;
                     CREATE INDEX items_retention ON items(used_at,touched) WHERE pinned=0 AND favorite=0 AND group_id IS NULL;")?,
                 3 => migrate_v4(&tx, &storage.blobs, &storage.key)?,
+                PRE_EDITOR_VERSION => tx.execute_batch(EDITOR_SCHEMA)?,
                 _ => bail!("缺少从版本 {version} 升级的迁移步骤"),
             }
             tx.pragma_update(None, "user_version", version + 1)?;
@@ -351,8 +354,12 @@ fn migrate_v4(tx: &Transaction<'_>, blobs: &Path, key: &[u8; 32]) -> Result<()> 
             last_id = Some(id);
         }
     }
+    create_v4_fts(tx)
+}
+
+fn create_v4_fts(conn: &Connection) -> Result<()> {
     // items 的隐式 rowid 会被 VACUUM 改写；显式 INTEGER PRIMARY KEY 保证映射稳定。
-    tx.execute_batch("CREATE TABLE items_fts_map (
+    conn.execute_batch("CREATE TABLE items_fts_map (
             search_id INTEGER PRIMARY KEY,
             item_id TEXT NOT NULL UNIQUE REFERENCES items(id)
         );
@@ -374,5 +381,21 @@ fn migrate_v4(tx: &Transaction<'_>, blobs: &Path, key: &[u8; 32]) -> Result<()> 
                 WHERE rowid=(SELECT search_id FROM items_fts_map WHERE item_id=new.id);
         END;
         INSERT INTO items_fts(items_fts) VALUES('integrity-check');")?;
+    Ok(())
+}
+
+#[cfg(test)]
+pub(super) fn strip_editor_schema(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "DROP TRIGGER items_search_insert; DROP TRIGGER items_search_delete;
+        DROP TRIGGER items_search_update; DROP TABLE items_fts; DROP TABLE items_fts_map;
+        DROP TRIGGER items_edit_insert; DROP TRIGGER items_edit_privacy;
+        ALTER TABLE items DROP COLUMN note;
+        ALTER TABLE items DROP COLUMN note_pinyin;
+        ALTER TABLE items DROP COLUMN note_revision;
+        ALTER TABLE items DROP COLUMN edit_stamp;",
+    )?;
+    create_v4_fts(conn)?;
+    conn.pragma_update(None, "user_version", PRE_EDITOR_VERSION)?;
     Ok(())
 }

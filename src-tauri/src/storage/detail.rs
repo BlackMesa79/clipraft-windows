@@ -31,11 +31,14 @@ impl Storage {
                 text: String::new(),
                 truncated: false,
                 files: Vec::new(),
+                note: None,
             });
         }
         let stored = self.read_detail(id)?;
         if stored.state != 1 {
-            return Ok(item_detail::from_clip(&stored.clip));
+            let mut detail = item_detail::from_clip(&stored.clip);
+            detail.note = self.read_record_note(id)?;
+            return Ok(detail);
         }
         masked_detail(&stored.clip, &stored.view)
     }
@@ -43,6 +46,7 @@ impl Storage {
     pub(crate) fn reveal_detail(&self, id: &str) -> Result<ItemDetail> {
         let stored = self.read_detail(id)?;
         let mut detail = item_detail::from_clip(&stored.clip);
+        detail.note = self.read_record_note(id)?;
         if matches!(stored.clip.kind(), "image" | "files") {
             detail.image = self.detail_image(id)?;
         }
@@ -92,5 +96,6 @@ fn masked_detail(clip: &Clip, json: &str) -> Result<ItemDetail> {
         text,
         truncated: chars.next().is_some(),
         files: Vec::new(),
+        note: None,
     })
 }

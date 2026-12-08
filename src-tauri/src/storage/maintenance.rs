@@ -80,7 +80,7 @@ impl Storage {
         Ok(report)
     }
 
-    fn reclaim_deleted(&self, candidates: BTreeSet<String>, report: &mut DeleteReport) {
+    pub(super) fn reclaim_deleted(&self, candidates: BTreeSet<String>, report: &mut DeleteReport) {
         for blob in candidates {
             if !model::is_hash(&blob) {
                 continue;
@@ -222,7 +222,7 @@ impl Storage {
     }
 }
 
-fn delete_rows(
+pub(super) fn delete_rows(
     tx: &rusqlite::Transaction<'_>,
     ids: &[String],
 ) -> Result<(DeleteReport, BTreeSet<String>)> {

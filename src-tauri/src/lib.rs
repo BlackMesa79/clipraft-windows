@@ -34,6 +34,7 @@ pub mod panel_session;
 pub mod paster;
 pub mod platform;
 mod quick_geometry;
+mod record_commands;
 mod rich_preview;
 mod runtime;
 pub use runtime::{archive_service, archive_task, snapshot_task};
@@ -384,12 +385,19 @@ async fn preview_cleanup(
 #[tauri::command]
 async fn item_detail(
     id: String,
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, Arc<State>>,
 ) -> Result<ItemDetail, String> {
+    let main = window.label() == "main";
     let shared = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         item_detail::read::display(&shared.storage, &id)
-            .map(|(_, detail)| detail)
+            .map(|(_, mut detail)| {
+                if !main {
+                    detail.note = None;
+                }
+                detail
+            })
             .map_err(|_| "记录读取失败或状态已变化".into())
     })
     .await
@@ -766,6 +774,11 @@ fn application_builder() -> tauri::Builder<tauri::Wry> {
             latest_release::get_release_update_notes,
             latest_release::list_release_notes,
             reveal_item,
+            record_commands::open_record_editor,
+            record_commands::close_record_editor,
+            record_commands::save_record,
+            record_commands::preview_record_note,
+            record_commands::record_matches_filter,
             set_sensitive,
             keep_sensitive,
             image_failure_reason,

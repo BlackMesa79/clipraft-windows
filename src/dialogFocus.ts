@@ -4,7 +4,9 @@ export function containDialogFocus(
 ): void {
   if (event.key !== 'Tab') return;
   const controls = Array.from(
-    element?.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled)') ?? [],
+    element?.querySelectorAll<HTMLElement>(
+      'input:not(:disabled), textarea:not(:disabled), button:not(:disabled)',
+    ) ?? [],
   );
   const first = controls[0];
   const last = controls.at(-1);

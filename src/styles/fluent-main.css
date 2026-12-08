@@ -293,105 +293,12 @@
   padding-inline: 14px 0;
 }
 [data-skin='fluent'] .main-window .detail-scroll {
-  display: flex;
-  flex-direction: column;
   padding-block: 10px;
-}
-[data-skin='fluent'] .main-window .detail-caption {
-  flex-shrink: 0;
-  margin-bottom: 7px;
-  color: var(--text);
-  font-size: var(--font-body-size);
-  font-weight: 600;
-}
-[data-skin='fluent'] .preview-content {
-  display: block;
-  flex: 1 0 auto;
-  min-height: 170px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
 }
 [data-skin='fluent'] .main-window:not(.compact) .detail .large-preview {
   border: 1px solid var(--line);
   border-radius: 4px;
   background: var(--fluent-base);
-}
-[data-skin='fluent'] .files-preview-content {
-  flex: 0 0 auto;
-  min-height: 0;
-}
-[data-skin='fluent'] .file-detail {
-  display: grid;
-  gap: 8px;
-  margin: 10px 0 0;
-}
-[data-skin='fluent'] .file-detail > .file-entry {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 9px 10px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--fluent-card);
-}
-[data-skin='fluent'] .files-preview-content .file-detail > .file-entry {
-  background: var(--surface);
-}
-[data-skin='fluent'] .file-copy {
-  flex: 1;
-  min-width: 0;
-}
-[data-skin='fluent'] .file-heading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-[data-skin='fluent'] .file-heading > strong {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: var(--font-label-size);
-  font-weight: 600;
-}
-[data-skin='fluent'] .file-parent {
-  display: block;
-  margin-top: 3px;
-  color: var(--muted);
-  font-size: var(--font-caption-size);
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-[data-skin='fluent'] .file-detail .file-status {
-  flex: none;
-  margin: 0;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: var(--surface);
-  color: var(--muted);
-}
-[data-skin='fluent'] .file-detail .file-status.missing {
-  background: var(--error-surface);
-  color: var(--error-text);
-}
-[data-skin='fluent'] .file-detail .file-actions {
-  flex: none;
-  margin: 0;
-}
-[data-skin='fluent'] .file-detail .file-actions button {
-  min-height: 30px;
-  padding: 4px 8px;
-  border-radius: 4px;
-}
-[data-skin='fluent'] .files-preview-content > .files-preview-title {
-  margin-bottom: 8px;
-  font-size: var(--font-body-size);
-  font-weight: 600;
-}
-[data-skin='fluent'] .main-window .detail .preview-title {
-  font-size: 16px;
 }
 [data-skin='fluent'] .main-window .detail-bottom {
   padding-block: 6px 10px;

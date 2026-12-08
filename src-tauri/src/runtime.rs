@@ -201,6 +201,8 @@ pub struct State {
     history_gate: history_gate::Gate,
     panel_serial: AtomicU64,
     pub storage: Mutex<Storage>,
+    pub(crate) paste_edit: Mutex<()>,
+    pub(crate) editor: crate::record_commands::EditorSession,
     // 删除、保存与清理统一先锁此上下文，再锁 storage。
     pub capture_context: Mutex<Option<crate::owner_flush::CaptureContext>>,
     pub retention_policy: Mutex<RetentionPolicy>,
@@ -264,6 +266,10 @@ pub fn refresh(app: &AppHandle, state: &State) -> Result<()> {
     app.emit("history-changed", ())?;
     Ok(())
 }
+pub(crate) fn maintain_manual_history(state: &State) -> Result<()> {
+    maintenance::cleanup(state)
+}
+
 fn refresh_snapshots(state: &State) -> Result<()> {
     let storage = state.storage.lock().map_err(|_| anyhow!("存储不可用"))?;
     let mut items = storage.list()?;
@@ -511,6 +517,8 @@ pub fn start(app: AppHandle, mut storage: Storage, smoke: bool) -> Result<Arc<St
         history_gate: history_gate::Gate::default(),
         panel_serial: AtomicU64::new(0),
         storage: Mutex::new(storage),
+        paste_edit: Mutex::new(()),
+        editor: crate::record_commands::EditorSession::default(),
         capture_context: Mutex::new(None),
         retention_policy: Mutex::new(policy),
         hide_on_blur: AtomicBool::new(settings.hide_on_blur),

@@ -62,19 +62,6 @@
   margin: 0;
   user-select: text;
 }
-.file-detail {
-  list-style: none;
-  padding: 0;
-  margin: 14px 0;
-  user-select: text;
-}
-.file-detail li {
-  padding: 12px 0;
-  border-bottom: 1px solid #e6edef;
-  font-size: 12px;
-  line-height: 1.7;
-  overflow-wrap: anywhere;
-}
 .detail > p {
   font-size: 12px;
 }
@@ -398,8 +385,7 @@
   min-height: 0;
   overflow: hidden;
 }
-.history-pane,
-.preview-content {
+.history-pane {
   display: contents;
 }
 .main-window .group-sidebar {
@@ -923,7 +909,7 @@
   background: var(--error-bg);
   color: var(--danger);
 }
-.remove-group svg {
+.remove-group svg:not(.ui-icon) {
   vertical-align: -2px;
   margin-right: 4px;
 }
@@ -980,7 +966,7 @@
   overflow: hidden;
 }
 .cards-layout:not(.compact) .sensitive-badge,
-.cards-layout:not(.compact) .file-status {
+.cards-layout:not(.compact) .item .file-status {
   order: -1;
   flex-shrink: 0;
   line-height: 16px;
@@ -1204,26 +1190,13 @@
   overflow: hidden;
 }
 .detail-scroll {
+  display: grid;
+  align-content: start;
+  gap: 8px;
   flex: 1;
   min-height: 0;
   overflow: auto;
   padding: 22px 0 16px;
-}
-.detail-caption {
-  font-size: var(--font-caption-size);
-  color: var(--muted);
-  margin-bottom: 20px;
-}
-.main-window .detail .preview-title {
-  font-size: var(--font-preview-title-size);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  margin: 0 0 14px;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 .detail-bottom {
   flex-shrink: 0;
@@ -1406,15 +1379,46 @@
   background: var(--select);
   color: var(--accent);
 }
-.main-window .detail-caption {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 16px;
-}
 .main-window .preview-refresh {
   flex-shrink: 0;
+}
+.record-search-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.record-search-bar .searchbox {
+  flex: 1;
+  min-width: 0;
+}
+.main-window .record-new,
+.main-window .record-detail-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 4px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  background: var(--control-bg);
+  color: var(--accent);
+  font-size: var(--font-note-size);
+  white-space: nowrap;
+}
+.main-window .record-new:hover:not(:disabled),
+.main-window .record-detail-action:hover:not(:disabled) {
+  background: var(--control-hover-bg);
+}
+.record-preview-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.record-new .ui-icon,
+.record-detail-action .ui-icon {
+  width: 14px;
+  height: 14px;
 }
 .main-window .item > .type-icon {
   width: 36px;
@@ -1665,24 +1669,6 @@
 /* R15：选中边框同时承担记录焦点提示，避免键盘导航出现两层框。 */
 .main-window .item.selected:focus-visible {
   outline: none;
-}
-
-.file-actions {
-  display: flex;
-  gap: var(--gap-file-actions);
-  margin-top: 8px;
-}
-.main-window .file-actions button {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-button);
-  padding: 5px 10px;
-  background: var(--surface);
-  color: var(--accent);
-  cursor: pointer;
-}
-.main-window .file-actions button:disabled {
-  opacity: var(--opacity-disabled);
-  cursor: default;
 }
 
 /* 筛选名称与可选项分开，紧凑分组和类型共用同一列起点。 */

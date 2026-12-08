@@ -1,3 +1,5 @@
+import type { RichPreview } from './richPreview';
+
 export interface Group {
   id: number;
   name: string;
@@ -28,6 +30,11 @@ export interface Item {
 }
 export const kindLabel = (item: Pick<Item, 'kind'>) =>
   ({ text: '文本', image: '图片', files: '文件', rich: '富文本' })[item.kind] ?? '内容';
+export function previewTitle(item: Pick<Item, 'kind' | 'is_link'>, rich?: RichPreview): string {
+  if (rich) return '图文预览';
+  if (item.is_link) return '链接预览';
+  return kindLabel(item) + '预览';
+}
 export const filename = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
 export type HistoryKind = 'text' | 'image' | 'files' | 'link';

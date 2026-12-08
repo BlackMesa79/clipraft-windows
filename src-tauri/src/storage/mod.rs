@@ -14,6 +14,7 @@ mod maintenance_tests;
 #[cfg(test)]
 mod migration_tests;
 mod migrations;
+pub(crate) use migrations::VERSION as SCHEMA_VERSION;
 mod panel;
 #[cfg(test)]
 mod panel_tests;
@@ -21,6 +22,7 @@ mod portable_snapshot;
 mod predict;
 #[cfg(test)]
 mod prediction_tests;
+pub(crate) mod record_editor;
 mod search;
 pub(crate) use search::is_link;
 #[cfg(test)]
@@ -110,6 +112,21 @@ struct PreparedSave {
     is_link: bool,
     formats: Vec<StoredFormat>,
     blobs: HashMap<String, Vec<u8>>,
+}
+impl PreparedSave {
+    fn insert_formats(&self, conn: &Connection) -> Result<()> {
+        let mut insert =
+            conn.prepare("INSERT INTO formats(item,name,inline,blob) VALUES(?1,?2,?3,?4)")?;
+        for format in &self.formats {
+            insert.execute(params![
+                self.identity.id,
+                format.name,
+                format.inline,
+                format.blob
+            ])?;
+        }
+        Ok(())
+    }
 }
 impl PreparedSave {
     fn new(clip: &Clip, identity: SaveIdentity, key: &[u8; 32]) -> Result<Self> {
@@ -297,30 +314,7 @@ impl Storage {
     ) -> Result<Vec<ItemView>> {
         let mut sql = String::from("SELECT view,id,kind,created,used_at,size,pinned,favorite,group_id,source_exe,source_title,sensitive,expires_at,thumbnail,preview,is_link FROM items WHERE 1=1");
         let mut values: Vec<rusqlite::types::Value> = Vec::new();
-        if let Some(kind) = &filter.kind {
-            match kind.as_str() {
-                "text" => sql.push_str(" AND kind IN ('text','rich')"),
-                "link" => sql.push_str(" AND is_link=1"),
-                // 仅按已保存的路径类型识别，不依赖缩略图或实时文件访问；EXISTS 避免分页重复。
-                "image" => sql.push_str(" AND (kind='image' OR (kind='files' AND EXISTS (SELECT 1 FROM json_each(items.view,'$.files') f WHERE lower(f.value) GLOB '*.png' OR lower(f.value) GLOB '*.jpg' OR lower(f.value) GLOB '*.jpeg' OR lower(f.value) GLOB '*.gif' OR lower(f.value) GLOB '*.bmp' OR lower(f.value) GLOB '*.webp')))"),
-                _ => {
-                    sql.push_str(" AND kind=?");
-                    values.push(kind.clone().into());
-                }
-            }
-        }
-        if filter.favorite_only {
-            sql.push_str(" AND favorite=1");
-        }
-        if let Some(group) = filter.group_id {
-            if group == -1 {
-                sql.push_str(" AND group_id IS NULL");
-            } else {
-                sql.push_str(" AND group_id=?");
-                values.push(group.into());
-            }
-        }
-        search::append_query(&mut sql, &mut values, filter.query.as_deref());
+        append_list_filter(&mut sql, &mut values, filter);
         sql.push_str(" ORDER BY pinned DESC,touched DESC,id ASC LIMIT ? OFFSET ?");
         values.push((limit.min(PAGE_LIMIT) as i64).into());
         values.push(i64::try_from(offset).unwrap_or(i64::MAX).into());
@@ -328,6 +322,17 @@ impl Storage {
         let rows = stmt.query_map(rusqlite::params_from_iter(values), item_view)?;
         rows.collect::<rusqlite::Result<Vec<_>>>()
             .map_err(Into::into)
+    }
+    pub(crate) fn matches_record(&self, id: &str, filter: &ListFilter) -> Result<bool> {
+        let mut sql = String::from(
+            "SELECT EXISTS(SELECT 1 FROM items WHERE id=? AND (expires_at IS NULL OR expires_at>?)",
+        );
+        let mut values = vec![id.to_owned().into(), unix_millis().into()];
+        append_list_filter(&mut sql, &mut values, filter);
+        sql.push(')');
+        Ok(self
+            .conn
+            .query_row(&sql, rusqlite::params_from_iter(values), |row| row.get(0))?)
     }
     pub fn save(&mut self, clip: &Clip) -> Result<()> {
         self.save_with_outcome(clip).map(|_| ())
@@ -441,12 +446,7 @@ impl Storage {
         if let Some(detection) = &prepared.detection {
             sensitivity::apply_detection(&tx, id, detection, now)?;
         }
-        for format in prepared.formats {
-            tx.execute(
-                "INSERT INTO formats(item,name,inline,blob) VALUES(?1,?2,?3,?4)",
-                params![id, format.name, format.inline, format.blob],
-            )?;
-        }
+        prepared.insert_formats(&tx)?;
         tx.commit()?;
         Ok(SaveOutcome {
             id: prepared.identity.id,
@@ -483,6 +483,36 @@ impl Storage {
         }
         Ok(clip)
     }
+}
+fn append_list_filter(
+    sql: &mut String,
+    values: &mut Vec<rusqlite::types::Value>,
+    filter: &ListFilter,
+) {
+    if let Some(kind) = &filter.kind {
+        match kind.as_str() {
+            "text" => sql.push_str(" AND kind IN ('text','rich')"),
+            "link" => sql.push_str(" AND is_link=1"),
+            // 仅按已保存的路径类型识别，不依赖缩略图或实时文件访问；EXISTS 避免分页重复。
+            "image" => sql.push_str(" AND (kind='image' OR (kind='files' AND EXISTS (SELECT 1 FROM json_each(items.view,'$.files') f WHERE lower(f.value) GLOB '*.png' OR lower(f.value) GLOB '*.jpg' OR lower(f.value) GLOB '*.jpeg' OR lower(f.value) GLOB '*.gif' OR lower(f.value) GLOB '*.bmp' OR lower(f.value) GLOB '*.webp')))"),
+            _ => {
+                sql.push_str(" AND kind=?");
+                values.push(kind.clone().into());
+            }
+        }
+    }
+    if filter.favorite_only {
+        sql.push_str(" AND favorite=1");
+    }
+    if let Some(group) = filter.group_id {
+        if group == -1 {
+            sql.push_str(" AND group_id IS NULL");
+        } else {
+            sql.push_str(" AND group_id=?");
+            values.push(group.into());
+        }
+    }
+    search::append_query(sql, values, filter.query.as_deref());
 }
 fn touch_item(conn: &Connection, id: &str, used_at: i64) -> Result<()> {
     let changed = conn.execute(

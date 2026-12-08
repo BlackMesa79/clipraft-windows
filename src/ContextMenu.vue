@@ -4,6 +4,7 @@ import type { Group } from './history';
 import type { Settings } from './settings';
 import { groupColorStyle } from './groupColors';
 import { isSequencePasteShortcut } from './mainKeyboard';
+import UiIcon from './UiIcon.vue';
 const props = defineProps<{
   x: number;
   y: number;
@@ -14,6 +15,9 @@ const props = defineProps<{
   label?: string;
   files?: string[];
   canOpenLink?: boolean;
+  canEditText?: boolean;
+  canEditNote?: boolean;
+  hasNote?: boolean;
   linkBusy?: boolean;
   fluent?: boolean;
   selectedCount?: number;
@@ -36,6 +40,8 @@ const emit = defineEmits<{
   move: [groupId: number | null];
   openFile: [index: number];
   openLink: [];
+  editText: [];
+  editNote: [];
   revealFile: [index: number];
   mergePaste: [separator: Settings['merge_paste_separator']];
   pasteSequence: [];
@@ -44,12 +50,12 @@ const root = ref<HTMLElement | null>(null),
   left = ref(props.x),
   top = ref(props.y);
 const mergeSeparators = [
-  { value: 'newline', label: '换行' },
-  { value: 'blank_line', label: '空行' },
-  { value: 'space', label: '空格' },
-  { value: 'tab', label: 'Tab' },
-  { value: 'comma', label: '逗号' },
-] satisfies { value: Settings['merge_paste_separator']; label: string }[];
+  { value: 'newline', label: '换行', icon: 'newline' },
+  { value: 'blank_line', label: '空行', icon: 'sequence' },
+  { value: 'space', label: '空格', icon: 'space' },
+  { value: 'tab', label: 'Tab', icon: 'tab' },
+  { value: 'comma', label: '逗号', icon: 'comma' },
+] satisfies { value: Settings['merge_paste_separator']; label: string; icon: string }[];
 function outside(event: PointerEvent) {
   if (!root.value?.contains(event.target as Node)) emit('close');
 }
@@ -168,15 +174,18 @@ onUnmounted(() => {
   <div
     ref="root"
     class="context-menu"
+    :class="{ 'context-menu--with-icons': fluent }"
     role="menu"
     :aria-label="label ?? '记录操作'"
     :style="{ left: left + 'px', top: top + 'px' }"
     @contextmenu.prevent
   >
     <slot>
-      <button type="button" role="menuitem" @click="emit('pin')">{{
-        allPinned ? '取消置顶' : '置顶'
-      }}</button>
+      <button type="button" role="menuitem" @click="emit('pin')"
+        ><UiIcon v-if="fluent" :name="allPinned ? 'pin-off' : 'pin'" />{{
+          allPinned ? '取消置顶' : '置顶'
+        }}</button
+      >
       <button
         ref="moveButton"
         type="button"
@@ -184,8 +193,9 @@ onUnmounted(() => {
         aria-haspopup="menu"
         :aria-expanded="expanded"
         @click="expanded ? closeSubmenu() : openSubmenu()"
-        >移到分组 ▸</button
-      >
+        ><UiIcon v-if="fluent" name="folder-move" />{{ fluent ? '移到分组' : '移到分组 ▸'
+        }}<UiIcon v-if="fluent" name="chevron" class="menu-chevron"
+      /></button>
       <div v-if="expanded" role="menu" aria-label="移到分组" class="group-submenu">
         <button
           v-for="group in groups"
@@ -195,7 +205,12 @@ onUnmounted(() => {
           type="button"
           role="menuitem"
           @click="emit('move', group.id)"
-          ><span class="group-dot" aria-hidden="true"></span>{{ group.name }}</button
+          ><UiIcon v-if="fluent" name="folder" /><span
+            v-else
+            class="group-dot"
+            aria-hidden="true"
+          ></span
+          >{{ group.name }}</button
         >
         <div role="separator" class="menu-separator"></div>
         <button
@@ -204,7 +219,8 @@ onUnmounted(() => {
           class="remove-group"
           title="保留记录，仅移出当前分组"
           @click="emit('move', null)"
-          ><svg
+          ><UiIcon v-if="fluent" name="folder-remove" /><svg
+            v-else
             aria-hidden="true"
             width="14"
             height="14"
@@ -221,6 +237,12 @@ onUnmounted(() => {
           移出分组</button
         >
       </div>
+      <button v-if="canEditText" type="button" role="menuitem" @click="emit('editText')"
+        ><UiIcon v-if="fluent" name="edit" />编辑文本</button
+      >
+      <button v-if="canEditNote" type="button" role="menuitem" @click="emit('editNote')"
+        ><UiIcon v-if="fluent" name="note" />{{ hasNote ? '编辑备注' : '添加备注' }}</button
+      >
       <button
         v-if="selectedCount && selectedCount > 1"
         ref="mergeButton"
@@ -231,10 +253,15 @@ onUnmounted(() => {
         :aria-expanded="mergeExpanded"
         :disabled="!!mergeBlockedCount"
         @click="mergeExpanded ? closeSubmenu() : openMergeSubmenu()"
-        >{{
-          mergeBlockedCount ? `合并粘贴（含 ${mergeBlockedCount} 条非文本记录）` : '合并粘贴 ▸'
-        }}</button
-      >
+        ><UiIcon v-if="fluent" name="merge" /><span>{{
+          mergeBlockedCount
+            ? `合并粘贴（含 ${mergeBlockedCount} 条非文本记录）`
+            : fluent
+              ? '合并粘贴'
+              : '合并粘贴 ▸'
+        }}</span
+        ><UiIcon v-if="fluent && !mergeBlockedCount" name="chevron" class="menu-chevron"
+      /></button>
       <div
         v-if="mergeExpanded"
         role="menu"
@@ -248,7 +275,7 @@ onUnmounted(() => {
           type="button"
           role="menuitem"
           @click="emit('mergePaste', separator.value)"
-          >{{ separator.label
+          ><UiIcon v-if="fluent" :name="separator.icon" />{{ separator.label
           }}{{ separator.value === (mergeSeparator ?? 'newline') ? '（当前）' : '' }}</button
         >
       </div>
@@ -258,42 +285,48 @@ onUnmounted(() => {
         role="menuitem"
         aria-keyshortcuts="Control+Enter"
         @click="emit('pasteSequence')"
-        >依次粘贴</button
+        ><UiIcon v-if="fluent" name="sequence" />依次粘贴</button
       >
-      <button type="button" role="menuitem" @click="emit('sensitive')">{{
-        allSensitive ? '取消敏感标记' : '标记为敏感'
-      }}</button>
+      <button type="button" role="menuitem" @click="emit('sensitive')"
+        ><UiIcon v-if="fluent" :name="allSensitive ? 'lock-open' : 'lock'" />{{
+          allSensitive ? '取消敏感标记' : '标记为敏感'
+        }}</button
+      >
       <button
         v-if="allSensitive"
         type="button"
         role="menuitem"
         :disabled="allSensitiveKept"
         @click="emit('keepSensitive')"
-        >{{ allSensitiveKept ? '已取消敏感删除倒计时' : '取消敏感删除倒计时' }}</button
+        ><UiIcon v-if="fluent" name="timer" />{{
+          allSensitiveKept ? '已取消敏感删除倒计时' : '取消敏感删除倒计时'
+        }}</button
       >
       <button v-if="!fluent" type="button" role="menuitem" @click="emit('delete')">删除</button>
-      <button type="button" role="menuitem" @click="emit('paste')">粘贴</button>
+      <button type="button" role="menuitem" @click="emit('paste')"
+        ><UiIcon v-if="fluent" name="paste" />粘贴</button
+      >
       <button
         v-if="canOpenLink"
         type="button"
         role="menuitem"
         :disabled="linkBusy"
         @click="emit('openLink')"
-        >用默认浏览器打开</button
+        ><UiIcon v-if="fluent" name="globe" />用默认浏览器打开</button
       >
       <template v-if="files?.length">
         <div role="separator" class="menu-separator"></div>
         <button v-if="files.length === 1" type="button" role="menuitem" @click="emit('openFile', 0)"
-          >用默认应用打开</button
+          ><UiIcon v-if="fluent" name="open" />用默认应用打开</button
         >
         <button type="button" role="menuitem" @click="emit('revealFile', 0)"
-          >在资源管理器中定位</button
+          ><UiIcon v-if="fluent" name="locate" />在资源管理器中定位</button
         >
       </template>
       <template v-if="fluent">
         <div role="separator" class="menu-separator"></div>
         <button type="button" role="menuitem" class="delete-record" @click="emit('delete')"
-          >删除记录</button
+          ><UiIcon name="trash" />删除记录</button
         >
       </template>
     </slot>

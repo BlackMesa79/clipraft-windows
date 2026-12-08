@@ -74,9 +74,12 @@ pub(super) fn append_query(sql: &mut String, values: &mut Vec<Value>, query: Opt
                 .replace('_', "\\_");
             // 去重后总词数最多 32，LIKE 的 AND 深度远低于 SQLite 默认的 1000 层上限。
             sql.push_str(
-                " AND (search_text LIKE ? ESCAPE '\\' OR search_pinyin LIKE ? ESCAPE '\\')",
+                " AND (search_text LIKE ? ESCAPE '\\' OR search_pinyin LIKE ? ESCAPE '\\' OR
+                    (sensitive<>1 AND (note LIKE ? ESCAPE '\\' OR note_pinyin LIKE ? ESCAPE '\\')))",
             );
             let pattern = format!("%{escaped}%");
+            values.push(pattern.clone().into());
+            values.push(pattern.clone().into());
             values.push(pattern.clone().into());
             values.push(pattern.into());
         }

@@ -6,21 +6,18 @@ import PreviewImage from './PreviewImage.vue';
 import FileAnimationPreview from './FileAnimationPreview.vue';
 import { canPreviewFileAnimation } from './fileAnimation';
 import RichPreview from './RichPreview.vue';
-import type { RichPreview as RichContent } from './richPreview';
-import { kindLabel, type Item } from './history';
+import type { Detail } from './itemDetail';
+import { previewTitle, type Item } from './history';
 import type { Settings } from './settings';
 import { useAppearance } from './useAppearance';
 import { createDetailImage } from './detailImage';
+import DetailCard from './DetailCard.vue';
+import FileSourceCard from './FileSourceCard.vue';
+import RecordNoteCard from './RecordNoteCard.vue';
 interface Content {
   generation?: number;
   item: Item;
-  detail: {
-    rich?: RichContent;
-    image?: number[];
-    text: string;
-    truncated: boolean;
-    files: { path: string; exists: boolean | null }[];
-  };
+  detail: Detail;
 }
 interface Geometry {
   right: boolean;
@@ -44,15 +41,11 @@ function measureHeight() {
     measureFrame = 0;
     if (!content.value || !panel.value || !body.value) return;
     const root = panel.value;
-    const header = root.querySelector('header')?.getBoundingClientRect().height ?? 0;
     const footer = root.querySelector('footer')?.getBoundingClientRect().height ?? 0;
     // 内容自然高度与窗口高度分离，短内容可以真正缩回，而不是读scrollHeight的旧下限。
     const height = Math.max(
       120,
-      Math.min(
-        640,
-        Math.ceil(body.value.getBoundingClientRect().height + header + footer + 32 + 2 + 18),
-      ),
+      Math.min(640, Math.ceil(body.value.getBoundingClientRect().height + footer + 16 + 2 + 18)),
     );
     const generation = content.value.generation ?? 0;
     const signature = `${generation}:${height}:${root.clientWidth}`;
@@ -87,11 +80,7 @@ watch([contentRevision, () => geometry.value.width], async () => {
   observer?.disconnect();
   if (!content.value) return;
   if (!observer) observer = new ResizeObserver(measureHeight);
-  for (const element of [
-    body.value,
-    panel.value?.querySelector('header'),
-    panel.value?.querySelector('footer'),
-  ])
+  for (const element of [body.value, panel.value?.querySelector('footer')])
     if (element) observer.observe(element);
   measureHeight();
 });
@@ -149,67 +138,81 @@ onUnmounted(() => {
       aria-label="选中记录浮动预览"
     >
       <template v-if="content">
-        <header
-          ><span class="floating-title"
-            >{{ content.detail.rich ? '图文' : kindLabel(content.item) }}预览</span
-          ><span v-if="content.item.sensitive">敏感内容 · 已打码</span
-          ><span v-else>只读预览</span></header
-        >
         <section class="floating-content" :key="contentRevision"
           ><div ref="body" class="floating-body">
-            <PreviewImage
-              v-if="imageSource && content.item.sensitive"
-              :source="imageSource"
-              large
-              @loaded="measureHeight"
-            />
-            <FileAnimationPreview
-              v-else-if="canPreviewFileAnimation(content.item)"
-              :key="content.item.id"
-              :record-id="content.item.id"
-              :hash="content.item.preview || content.item.thumbnail"
-              :placeholder="content.item.placeholder"
-              @loaded="measureHeight"
-            />
-            <PreviewImage
-              v-else-if="
-                !content.item.sensitive &&
-                (content.item.kind === 'image' ||
-                  content.item.preview ||
-                  content.item.thumbnail ||
-                  content.item.placeholder)
-              "
-              :hash="content.item.preview || content.item.thumbnail"
-              :placeholder="content.item.placeholder"
-              large
-              @loaded="measureHeight"
-            />
-            <RichPreview
-              v-if="content.detail.rich"
-              :content="content.detail.rich"
-              @loaded="measureHeight"
-            />
-            <pre v-else-if="content.detail.text" class="floating-text">{{
-              content.detail.text
-            }}</pre>
-            <ul v-if="content.detail.files.length" class="floating-files"
-              ><li v-for="file in content.detail.files" :key="file.path"
-                >{{ file.path }}<small v-if="file.exists === false">源文件已不存在</small
-                ><small v-else-if="file.exists == null">无法检查源文件</small></li
-              ></ul
+            <DetailCard
+              class="floating-record-card"
+              :title="previewTitle(content.item, content.detail.rich)"
+              icon="eye"
             >
-            <p v-if="content.detail.truncated" class="detail-note">内容过长，仅显示部分预览</p>
-            <p
-              v-if="
-                !imageSource &&
-                !content.detail.text &&
-                !content.detail.files.length &&
-                content.item.sensitive
-              "
-              >{{ content.item.summary }}</p
-            >
-          </div></section
-        >
+              <template #actions>
+                <span v-if="content.item.sensitive" class="floating-state">敏感内容 · 已打码</span>
+                <span v-else class="floating-state">只读预览</span>
+              </template>
+              <PreviewImage
+                v-if="imageSource && content.item.sensitive"
+                :source="imageSource"
+                large
+                @loaded="measureHeight"
+              />
+              <FileAnimationPreview
+                v-else-if="canPreviewFileAnimation(content.item)"
+                :key="content.item.id"
+                :record-id="content.item.id"
+                :hash="content.item.preview || content.item.thumbnail"
+                :placeholder="content.item.placeholder"
+                @loaded="measureHeight"
+              />
+              <PreviewImage
+                v-else-if="
+                  !content.item.sensitive &&
+                  (content.item.kind === 'image' ||
+                    content.item.preview ||
+                    content.item.thumbnail ||
+                    content.item.placeholder)
+                "
+                :hash="content.item.preview || content.item.thumbnail"
+                :placeholder="content.item.placeholder"
+                large
+                @loaded="measureHeight"
+              />
+              <RichPreview
+                v-if="content.detail.rich"
+                :content="content.detail.rich"
+                @loaded="measureHeight"
+              />
+              <pre v-else-if="content.detail.text" class="floating-text">{{
+                content.detail.text
+              }}</pre>
+              <p
+                v-else-if="
+                  content.item.kind === 'files' &&
+                  !content.item.thumbnail &&
+                  !content.item.preview &&
+                  !content.item.placeholder &&
+                  !content.item.sensitive
+                "
+                class="detail-note"
+                >此记录没有可显示的缩略图。</p
+              >
+              <p v-if="content.detail.truncated" class="detail-note">内容过长，仅显示部分预览</p>
+              <p
+                v-if="
+                  !imageSource &&
+                  !content.detail.text &&
+                  !content.detail.files.length &&
+                  content.item.sensitive
+                "
+                >{{ content.item.summary }}</p
+              >
+            </DetailCard>
+            <RecordNoteCard v-if="content.detail.note" :note="content.detail.note" />
+            <FileSourceCard
+              v-if="content.item.kind === 'files'"
+              :files="content.detail.files"
+              read-only
+            /> </div
+        ></section>
         <footer v-if="content.item.source_exe">来源：{{ content.item.source_exe }}</footer>
       </template>
       <p v-if="error" role="alert">{{ error }}</p>
@@ -260,45 +263,30 @@ onUnmounted(() => {
   box-shadow: var(--preview-shadow);
   overflow: hidden;
 }
-header {
-  flex-shrink: 0;
-  padding: 14px 16px;
+.floating-state {
   font-size: var(--font-note-size);
   color: var(--muted);
-  border-bottom: 1px solid var(--line);
-  gap: 10px;
 }
 .floating-content {
   flex: 1;
   min-height: 0;
   overflow: auto;
   scrollbar-gutter: stable;
-  padding: 16px;
+  padding: 8px;
   overflow-wrap: anywhere;
 }
 .floating-body {
-  display: flow-root;
+  display: grid;
+  gap: 8px;
+}
+.floating-record-card {
+  padding-inline: 8px;
 }
 .floating-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: var(--font-body-size) / 1.8 var(--font-ui);
   margin: 0;
-}
-.floating-files {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  font-size: var(--font-label-size);
-}
-.floating-files li {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line);
-}
-small {
-  display: block;
-  color: var(--warning);
-  margin-top: 5px;
 }
 .floating-content :deep(.large-preview) {
   min-height: 0;

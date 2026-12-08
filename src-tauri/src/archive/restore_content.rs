@@ -105,9 +105,6 @@ impl PreparedRestore {
         Ok(())
     }
     fn verify_and_install(&mut self, target: &Path, control: &Control) -> Result<()> {
-        crate::storage::Storage::verify_snapshot_with_check(target, &self.master, || {
-            control.check()
-        })?;
         for name in [
             "history.db-journal",
             "history.db-wal",
@@ -120,8 +117,21 @@ impl PreparedRestore {
             }
             self.owned.push(path);
         }
+        let source_version =
+            crate::storage::Storage::verify_snapshot_with_check(target, &self.master, || {
+                control.check()
+            })?;
         control.check()?;
         crate::storage::Storage::prepare_portable_snapshot(target, &self.master)?;
+        if source_version < crate::storage::SCHEMA_VERSION {
+            let verified =
+                crate::storage::Storage::verify_snapshot_with_check(target, &self.master, || {
+                    control.check()
+                })?;
+            if verified != crate::storage::SCHEMA_VERSION {
+                bail!("暂存快照升级未完成");
+            }
+        }
         control.check()?;
         crate::platform::install_master_key(target, &self.master)?;
         control.check()

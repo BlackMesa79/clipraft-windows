@@ -889,7 +889,10 @@ try {
       await evaluate("document.querySelector('header .settings-toggle,header .count')"),
       null,
     );
-    assert.equal(await evaluate("document.querySelectorAll('header>button').length"), 1);
+    assert.equal(
+      await evaluate("document.querySelectorAll('.main-window > header > button').length"),
+      1,
+    );
     const bounds = await evaluate(
       "(()=>{const n=document.querySelector('.sidebar-bottom .settings-toggle'),b=n.getBoundingClientRect(),s=n.closest('.group-sidebar').getBoundingClientRect();return {inside:b.left>=s.left&&b.right<=s.right,gap:s.bottom-b.bottom,available:b.width>0&&b.height>0};})()",
     );
@@ -1020,14 +1023,14 @@ try {
     await metrics();
     await nav();
     const b = await evaluate(
-      "(()=>{const n=document.querySelector('.compact-toggle'),r=n.getBoundingClientRect(),h=document.querySelector('header').getBoundingClientRect(),f=document.querySelector('.preview-refresh'),p=f.getBoundingClientRect(),c=document.querySelector('.detail-caption').getBoundingClientRect();return {w:r.width,h:r.height,inside:r.top>=h.top&&r.bottom<=h.bottom,icon:!!n.querySelector('svg'),label:n.getAttribute('aria-label'),refresh:!!f.querySelector('svg'),refreshLabel:f.getAttribute('aria-label'),right:c.right-p.right,top:p.top-c.top,bottom:!!document.querySelector('.detail-bottom .preview-refresh')};})()",
+      "(()=>{const n=document.querySelector('.compact-toggle'),r=n.getBoundingClientRect(),h=document.querySelector('.main-window > header').getBoundingClientRect(),f=document.querySelector('.preview-refresh'),p=f.getBoundingClientRect(),c=document.querySelector('.preview-content .detail-caption').getBoundingClientRect();return {w:r.width,h:r.height,inside:r.top>=h.top&&r.bottom<=h.bottom,icon:!!n.querySelector('svg'),label:n.getAttribute('aria-label'),refresh:!!f.querySelector('svg'),refreshLabel:f.getAttribute('aria-label'),right:c.right-p.right,center:Math.abs((2*p.top+p.height)-(2*c.top+c.height))/2,bottom:!!document.querySelector('.detail-bottom .preview-refresh')};})()",
     );
     assert.equal(b.w, 28);
     assert.equal(b.h, 28);
     assert(b.inside && b.icon && b.refresh && !b.bottom);
     assert.equal(b.label, '紧凑模式');
     assert.equal(b.refreshLabel, '刷新状态');
-    assert(b.right <= 1 && b.top <= 1, JSON.stringify(b));
+    assert(b.right <= 1 && b.center <= 1, JSON.stringify(b));
     await click('.compact-toggle');
     await pause(80);
     assert.equal(
@@ -1063,6 +1066,10 @@ try {
         );
         if (mode !== 'compact') {
           assert.equal(await evaluate("!!document.querySelector('.detail .preview-title')"), false);
+          assert.equal(
+            await evaluate("document.querySelector('.detail .preview-content h2').textContent"),
+            '图片预览',
+          );
         }
         const boxes = await evaluate(
           "(()=>{const n=document.querySelector('[data-id=\"row-4\"]'),r=n.getBoundingClientRect(),i=n.querySelector('.type-icon')?.getBoundingClientRect(),p=n.querySelector('.record-thumbnail').getBoundingClientRect(),c=n.querySelector('.content').getBoundingClientRect();return {row:r.toJSON(),icon:i?.toJSON(),preview:p.toJSON(),content:c.toJSON(),fit:getComputedStyle(n.querySelector('img')).objectFit,icons:[...document.querySelectorAll('.item>.type-icon')].slice(0,6).map(n=>({w:n.getBoundingClientRect().width,h:n.getBoundingClientRect().height}))};})()",
@@ -1273,7 +1280,7 @@ try {
     );
     assert(
       await evaluate(
-        "document.querySelector('.floating-preview img').getBoundingClientRect().width>=280&&Math.abs(document.querySelector('.floating-preview img').getBoundingClientRect().width-document.querySelector('.floating-body').clientWidth)<=1",
+        "document.querySelector('.floating-preview img').getBoundingClientRect().width>=280&&Math.abs(document.querySelector('.floating-preview img').getBoundingClientRect().width-document.querySelector('.floating-record-card .large-preview').clientWidth)<=1",
       ),
     );
     assert.equal(await evaluate("document.querySelector('.main-window,.quick,button')"), null);
@@ -1316,7 +1323,7 @@ try {
     await pause(40);
     assert(
       await evaluate(
-        "document.querySelector('.floating-files').textContent.includes('源文件已不存在')",
+        "document.querySelector('.floating-content .file-source-status').textContent.includes('已失效')",
       ),
     );
     content.item.sensitive = true;
@@ -1335,7 +1342,7 @@ try {
     await evaluate("window.emitEvent('compact-preview-changed',null)");
     await pause(40);
     assert.equal(
-      await evaluate("document.querySelector('.floating-text,.floating-files,img')"),
+      await evaluate("document.querySelector('.floating-text,.file-source-card,img')"),
       null,
     );
   });
@@ -1964,7 +1971,7 @@ try {
       cleared,
     );
   });
-  await test('R17 单文件底部次要打开、多文件逐项打开、失效和敏感保护、失败可见', async () => {
+  await test('E1 独立文件来源卡支持单文件和多文件操作，保留失效与敏感保护', async () => {
     await metrics();
     await nav();
     await evaluate(
@@ -1984,50 +1991,47 @@ try {
       index: 1,
       action: 'open',
     });
-    assert.equal(
-      await evaluate(
-        "[...document.querySelectorAll('.file-detail .file-actions button')].filter(n=>n.textContent.includes('定位')).length",
-      ),
-      0,
+    await click('.file-detail li:nth-child(2) .file-actions button:nth-child(2)');
+    await pause(40);
+    assert.deepEqual(await evaluate("window.calls.filter(c=>c.cmd==='file_action').at(-1).args"), {
+      id: 'row-1',
+      index: 1,
+      action: 'reveal',
+    });
+    assert(
+      await evaluate(`(() => {
+        const preview = document.querySelector('.detail .preview-content');
+        const files = document.querySelector('.detail .file-source-card');
+        return preview.querySelector('h2').textContent === '文件预览' &&
+          files.querySelector('h2').textContent === '文件来源列表' &&
+          preview.nextElementSibling === files &&
+          !preview.querySelector('.file-detail') &&
+          files.querySelectorAll('.file-actions button').length === 4 &&
+          files.querySelector('.file-path').textContent === 'C:/synthetic/甲 乙,丙.txt';
+      })()`),
     );
-    assert.equal(
-      await evaluate("document.querySelectorAll('.file-detail .file-actions button').length"),
-      2,
-    );
-    assert.equal(await evaluate("!!document.querySelector('.single-file-actions')"), false);
-    await capture('r17-files-detail');
+    await capture('e1-multiple-file-sources');
     await evaluate(
       "window.rows[1]={...window.rows[1],files:['C:/synthetic/仅一个.txt']};window.emitEvent('history-changed')",
     );
-    await pause(60);
-    await click('[data-id="row-1"]');
     await until(
       () =>
         evaluate(
-          "!!document.querySelector('.single-file-actions button')&&!document.querySelector('.single-file-actions button').disabled",
+          "document.querySelector('.file-source-card .file-count')?.textContent.trim()==='1 项'",
         ),
-      '单文件底部入口未就绪',
+      '单文件来源卡未就绪',
     );
-    assert.equal(
-      await evaluate("document.querySelectorAll('.file-detail .file-actions').length"),
-      0,
-    );
-    const footer = await evaluate(`(()=>{
-      const open=document.querySelector('.single-file-actions button').getBoundingClientRect();
-      const paste=document.querySelector('.paste-primary').getBoundingClientRect();
-      return {right:open.left>=paste.right,sameRow:Math.abs(open.top-paste.top)<1,smaller:open.width<paste.width&&open.width<=84};
-    })()`);
-    assert(footer.right && footer.sameRow && footer.smaller, JSON.stringify(footer));
-    await click('.single-file-actions button');
+    const openButton = '.file-source-card .file-actions button:first-child';
+    assert.equal(await evaluate("document.querySelector('.detail-bottom .file-actions')"), null);
+    await click(openButton);
     await pause(40);
     assert.deepEqual(await evaluate("window.calls.filter(c=>c.cmd==='file_action').at(-1).args"), {
       id: 'row-1',
       index: 0,
       action: 'open',
     });
-    await capture('r17-single-file-bottom');
     assert.equal(
-      await evaluate("document.querySelector('.single-file-actions button').textContent.trim()"),
+      await evaluate(`document.querySelector(${JSON.stringify(openButton)}).textContent.trim()`),
       '打开文件',
     );
     await evaluate(
@@ -2036,53 +2040,34 @@ try {
     await until(
       () =>
         evaluate(
-          "document.querySelector('.single-file-actions button').textContent.trim()==='打开目录'",
+          `document.querySelector(${JSON.stringify(openButton)}).textContent.trim()==='打开目录'`,
         ),
       '目录按钮文案未更新',
     );
-    assert.equal(
-      await evaluate(
-        "document.querySelector('.single-file-actions button').getAttribute('aria-label')",
-      ),
-      '打开目录',
-    );
     await evaluate(
-      "window.singleDirectory=false;document.querySelector('.preview-refresh').click()",
+      "window.singleDirectory=false;window.singleFileExists=false;document.querySelector('.preview-refresh').click()",
     );
     await until(
       () =>
-        evaluate(
-          "document.querySelector('.single-file-actions button').textContent.trim()==='打开文件'",
-        ),
-      '文件按钮文案未恢复',
-    );
-
-    await evaluate(
-      "window.singleFileExists=false;document.querySelector('.preview-refresh').click()",
-    );
-    await until(
-      () =>
-        evaluate(
-          "document.querySelector('.file-status')?.textContent.includes('已失效') && document.querySelector('.single-file-actions button')?.disabled===true",
-        ),
-      '失效单文件未禁用',
+        evaluate(`document.querySelector('.file-source-status')?.textContent === '已失效' &&
+        Array.from(document.querySelectorAll('.file-source-card .file-actions button')).every(button=>button.disabled)`),
+      '失效文件的打开和定位未禁用',
     );
     await evaluate(
       "window.rows[1]={...window.rows[1],sensitive:true};window.emitEvent('history-changed')",
     );
-    await pause(80);
-    await click('[data-id="row-1"]');
     await until(
-      () => evaluate("!document.querySelector('.single-file-actions')"),
-      '敏感文件仍显示底部打开',
+      () =>
+        evaluate(
+          "!!document.querySelector('.sensitive-actions')&&!document.querySelector('.file-actions')",
+        ),
+      '敏感文件仍显示打开或定位',
     );
     await evaluate(
       "window.singleFileExists=true;window.rows[1]={...window.rows[1],sensitive:false};window.emitEvent('history-changed')",
     );
-    await pause(80);
-    await click('[data-id="row-1"]');
     await until(
-      () => evaluate("document.querySelector('.single-file-actions button')?.disabled===false"),
+      () => evaluate(`document.querySelector(${JSON.stringify(openButton)})?.disabled === false`),
       '单文件恢复后未启用',
     );
     const context = async (id) => {
@@ -2127,6 +2112,291 @@ try {
     );
   });
 
+  const installEditorMock = () =>
+    evaluate(`(() => {
+      const original = window.__TAURI_INTERNALS__.invoke;
+      const notes = new Map();
+      let opened;
+      window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+        if (cmd === 'open_record_editor') {
+          window.calls.push({cmd,args});
+          opened = args.request;
+          if (opened.id === 'row-3' && !opened.reveal) return {status:'locked'};
+          const text = opened.mode === 'note' ? notes.get(opened.id) ?? '' : '完整原文';
+          return {status:'ready',token:'fixture-grant',text,rich:opened.mode==='text' && opened.id==='row-0'};
+        }
+        if (cmd === 'record_matches_filter') {
+          const row = window.rows.find(row=>row.id===args.id);
+          return !!row && (!args.filter.query || row.summary.includes(args.filter.query));
+        }
+        if (cmd === 'save_record') {
+          window.calls.push({cmd,args});
+          const request = args.request;
+          if (request.text==='duplicate') return {status:'duplicate',id:'row-4'};
+          if (request.text==='fail') throw Error('合成保存错误');
+          if (request.mode==='note') {
+            notes.set(opened.id,request.text);
+            window.emitEvent('history-changed');
+            return {status:'saved',id:opened.id};
+          }
+          const row={...window.rows[0],id:'e1-saved',summary:request.text,formats:['CF_UNICODETEXT']};
+          if(request.mode==='create') window.rows.unshift(row);
+          else window.rows.splice(window.rows.findIndex(item=>item.id===opened.id),1,row);
+          window.emitEvent('history-changed');
+          return {status:'saved',id:row.id};
+        }
+        const result = await original(cmd,args);
+        if (cmd==='item_detail' && args.id==='row-1') {
+          return {...result, note:notes.get(args.id), files:[{path:'C:/synthetic/report.txt',exists:true}]};
+        }
+        return result;
+      };
+    })()`);
+  const inputEditor = (value) =>
+    evaluate(`(() => {
+      const field=document.querySelector('#record-editor-input');
+      field.value=${JSON.stringify(value)};
+      field.dispatchEvent(new Event('input',{bubbles:true}));
+    })()`);
+  const editorIsClosed = () => evaluate("!document.querySelector('.record-editor')");
+  const checkEditorHeading = async (title, limit) => {
+    assert.deepEqual(
+      await evaluate(`(() => {
+        const field = document.querySelector('#record-editor-input');
+        const heading = document.getElementById(field.getAttribute('aria-labelledby'));
+        const count = field.previousElementSibling;
+        return {
+          title: heading?.textContent.trim(),
+          visibleLabels: field.closest('dialog').querySelectorAll('label').length,
+          text: count.textContent.trim().replace(/\\s+/g, ' ').split(' / ')[1],
+          align: getComputedStyle(count).textAlign,
+        };
+      })()`),
+      { title, visibleLabels: 0, text: limit + ' 字节', align: 'right' },
+    );
+  };
+
+  await test('E1 新建、重复定位、保存失败与取消草稿', async () => {
+    await metrics();
+    await nav();
+    await appearance({ skin: 'fluent', theme: 'dark' });
+    await installEditorMock();
+    await evaluate("document.querySelector('[data-id=row-4]').dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true}))");
+    await click('.record-new');
+    assert(await evaluate("document.activeElement.id==='record-editor-input'"));
+    await checkEditorHeading('新建记录', '65,536');
+    await inputEditor('多行记录\n重点');
+    await key('Enter', 13);
+    assert.equal(await evaluate("window.calls.filter(c=>c.cmd==='paste_item').length"), 0);
+    await capture('e1-create-text');
+    await click('.record-editor-submit');
+    await until(async () => (await selected()) === 'e1-saved', '新纪录未获选中');
+    await click('.record-new');
+    await inputEditor('fail');
+    await click('.record-editor-submit');
+    await until(
+      () =>
+        evaluate(
+          "document.querySelector('.record-editor [role=alert]')?.textContent.includes('合成保存错误')",
+        ),
+      '保存错误未显示',
+    );
+    assert.equal(await evaluate("document.querySelector('#record-editor-input').value"), 'fail');
+    await click('.record-editor-close');
+    assert(
+      await evaluate(
+        "document.querySelector('.record-editor [role=status]').textContent.includes('未保存')",
+      ),
+    );
+    await click('.record-editor-submit');
+    await inputEditor(' ');
+    await click('.record-editor-close');
+    assert(await evaluate("!document.querySelector('.record-editor-submit').disabled"));
+    await click('.record-editor-submit');
+    await inputEditor('duplicate');
+    await click('.record-editor-submit');
+    await until(
+      () =>
+        evaluate(
+          "document.querySelector('.record-editor [role=alert]')?.textContent.includes('内容已存在')",
+        ),
+      '重复结果未显示',
+    );
+    await click('.record-editor-actions button:first-child');
+    await until(async () => (await selected()) === 'row-4', '重复记录未获选中');
+    assert(await editorIsClosed());
+  });
+
+  await test('E1 编辑器关闭按钮在两套皮肤的明暗模式中响应悬停', async () => {
+    await metrics();
+    await nav();
+    await click('.record-new');
+    const style = () =>
+      evaluate(`(() => {
+        const button = document.querySelector('.record-editor-close');
+        const rect = button.getBoundingClientRect();
+        const css = getComputedStyle(button);
+        return {
+          x: rect.x + rect.width / 2, y: rect.y + rect.height / 2,
+          width: rect.width, height: rect.height,
+          background: css.backgroundColor, border: css.borderTopColor,
+          cursor: getComputedStyle(button.querySelector('svg')).cursor,
+        };
+      })()`);
+    for (const [skin, theme] of [
+      ['clipraft', 'light'],
+      ['clipraft', 'dark'],
+      ['fluent', 'dark'],
+      ['fluent', 'light'],
+    ]) {
+      await appearance({ skin, theme });
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+      const resting = await style();
+      assert.equal(resting.width, resting.height);
+      assert(resting.width >= 32);
+      assert.equal(resting.border, 'rgba(0, 0, 0, 0)');
+      assert.equal(resting.background, 'rgba(0, 0, 0, 0)');
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: resting.x, y: resting.y });
+      const hovered = await style();
+      assert.equal(hovered.cursor, 'pointer');
+      assert.notEqual(hovered.background, resting.background);
+    }
+    await capture('e1-editor-close-hover');
+    await click('.record-editor-close');
+    assert(await editorIsClosed());
+  });
+
+  await test('E1 正文转纯文本与文件备注卡片顺序', async () => {
+    await metrics();
+    await nav();
+    await appearance({ layout: 'cards' });
+    await installEditorMock();
+    await click('.record-preview-actions [aria-label="编辑文本"]');
+    await until(
+      () => evaluate("document.querySelector('#record-editor-input')?.value==='完整原文'"),
+      '编辑器未读取完整原文',
+    );
+    await checkEditorHeading('编辑文本', '65,536');
+    await inputEditor('修改后的正文');
+    await click('.record-editor-submit');
+    assert(
+      await evaluate(
+        "document.querySelector('.record-editor-submit').textContent==='保存为纯文本'",
+      ),
+    );
+    assert.equal(await evaluate("window.calls.filter(c=>c.cmd==='save_record').length"), 0);
+    await click('.record-editor-submit');
+    await until(editorIsClosed, '正文保存未关闭编辑器');
+    assert.equal(
+      await evaluate("window.calls.find(c=>c.cmd==='save_record').args.request.confirm_plain"),
+      true,
+    );
+    await click('[data-id="row-1"]');
+    assert.equal(await evaluate("document.querySelector('.record-note-card')"), null);
+    await click('.record-preview-actions [aria-label="添加备注"]');
+    await until(
+      () => evaluate("!!document.querySelector('#record-editor-input')"),
+      '备注编辑器未就绪',
+    );
+    await checkEditorHeading('编辑备注', '4,096');
+    await inputEditor('只供内部查找');
+    await click('.record-editor-submit');
+    await until(
+      () => evaluate("document.querySelector('.record-note-card p')?.textContent==='只供内部查找'"),
+      '备注未刷新',
+    );
+    assert(
+      await evaluate(
+        "document.querySelector('.preview-content').nextElementSibling.matches('.record-note-card')&&document.querySelector('.record-note-card').nextElementSibling.matches('.file-source-card')",
+      ),
+    );
+    await click('.record-note-card button');
+    await until(
+      () => evaluate("document.querySelector('#record-editor-input')?.value==='只供内部查找'"),
+      '备注未回填',
+    );
+    await inputEditor('');
+    await click('.record-editor-submit');
+    await until(
+      () => evaluate("!document.querySelector('.record-note-card,.record-editor')"),
+      '空备注未收起',
+    );
+  });
+
+  await test('E1 窄预览卡的图标按钮与标题同排', async () => {
+    await metrics(820);
+    for (const skin of ['clipraft', 'fluent']) {
+      await nav();
+      await appearance({ skin });
+      const alignment = await evaluate(`(() => {
+        const header = document.querySelector('.preview-content .detail-caption');
+        const title = header.querySelector('h2');
+        const text = document.createRange();
+        text.selectNode(title.lastChild);
+        const titleRect = title.getBoundingClientRect();
+        const centerY = ({ top, bottom }) => (top + bottom) / 2;
+        return {
+          titleLines: text.getClientRects().length,
+          buttons: [...header.querySelectorAll('button')].map(button => {
+            const bounds = button.getBoundingClientRect();
+            const label = button.cloneNode(true);
+            label.querySelectorAll('svg, .sr-only').forEach(node => node.remove());
+            return {
+              name: button.getAttribute('aria-label'),
+              tip: button.title,
+              text: label.textContent.trim(),
+              icon: !!button.querySelector('svg'),
+              size: [bounds.width, bounds.height],
+              aligned: Math.abs(centerY(bounds) - centerY(titleRect)) < 1 && bounds.left > titleRect.right,
+            };
+          }),
+        };
+      })()`);
+      assert.equal(alignment.titleLines, 1);
+      assert.deepEqual(
+        alignment.buttons.map(({ name }) => name),
+        ['编辑文本', '添加备注', '刷新状态'],
+      );
+      for (const button of alignment.buttons) {
+        assert.equal(button.tip, button.name);
+        assert.equal(button.text, '');
+        assert.deepEqual(button.size, [28, 28]);
+        assert(button.icon && button.aligned, JSON.stringify(button));
+      }
+      if (skin === 'fluent') await capture('e1-preview-toolbar-icons');
+    }
+    await metrics();
+  });
+
+  await test('E1 紧凑模式敏感记录须显式解锁', async () => {
+    await metrics(390);
+    await nav();
+    await appearance({ compact: true, skin: 'fluent' });
+    await installEditorMock();
+    await evaluate(
+      "document.querySelector('[data-id=row-3]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:85,clientY:190}))",
+    );
+    await evaluate(
+      "Array.from(document.querySelectorAll('.context-menu button')).find(button=>button.textContent.trim()==='编辑文本').click()",
+    );
+    await until(
+      () =>
+        evaluate(
+          "document.querySelector('.record-editor-content button')?.textContent==='解锁并编辑'",
+        ),
+      '未显示显式解锁',
+    );
+    assert.equal(await evaluate("document.querySelector('#record-editor-input')"), null);
+    await click('.record-editor-content button');
+    await until(
+      () => evaluate("document.querySelector('#record-editor-input')?.value==='完整原文'"),
+      '显式解锁未成功',
+    );
+    await evaluate("window.emitEvent('main-hidden')");
+    assert(await editorIsClosed());
+    assert.equal(await evaluate("window.calls.filter(c=>c.cmd==='save_record').length"), 0);
+    await metrics();
+  });
   for (const compact of [false, true])
     await test(
       'R17 ' + (compact ? '紧凑' : '普通') + ' 多文件菜单仅一个定位入口，不显示打开或文件子菜单',
@@ -4605,7 +4875,10 @@ try {
   await test('U7 Fluent 主窗图片文件详情可滚动查看长图', async () => {
     await metrics();
     await nav('?fluent-fixture');
-    await appearance({ skin: 'fluent' });
+    await appearance({ skin: 'fluent', layout: 'cards' });
+    const longFileName = '2753ae9356698796c7f22a7d2901d9d7c'.repeat(2) + '.jpg';
+    const fileNames = ['甲 乙,丙.txt', longFileName];
+    const paths = fileNames.map((name) => 'C:/synthetic/' + name);
     await evaluate(`(() => {
       const original = window.__TAURI_INTERNALS__.convertFileSrc;
       window.__TAURI_INTERNALS__.convertFileSrc = hash => hash === 'tall'
@@ -4615,8 +4888,8 @@ try {
       window.rows[1] = {
         ...window.rows[1],
         kind: 'files',
-        summary: '甲 乙,丙.txt, 第二张.png',
-        files: ['C:/synthetic/甲 乙,丙.txt', 'C:/synthetic/第二张.png'],
+        summary: ${JSON.stringify(fileNames.join('、'))},
+        files: ${JSON.stringify(paths)},
         thumbnail: 'tall',
         preview: 'tall'
       };
@@ -4632,11 +4905,34 @@ try {
       '高图片预览未解码',
     );
     const preview = await evaluate(`(() => ({
-      title: document.querySelector('.files-preview-title')?.textContent.trim(),
-      fileNames: [...document.querySelectorAll('.file-copy strong')].map(node => node.textContent),
-      parents: [...document.querySelectorAll('.file-parent')].map(node => node.textContent),
+      title: document.querySelector('.preview-content h2')?.textContent.trim(),
+      sourcesTitle: document.querySelector('.file-source-card h2')?.textContent.trim(),
+      count: document.querySelector('.file-source-card .file-count')?.textContent.trim(),
+      titleAlignment: document.querySelector('.preview-content h2').getBoundingClientRect().left - document.querySelector('.file-source-card h2').getBoundingClientRect().left,
+      fileNames: [...document.querySelectorAll('.file-heading strong')].map(node => node.textContent),
+      fileLayout: [...document.querySelectorAll('.file-entry')].map(node => {
+        const icon = node.querySelector('.file-heading svg').getBoundingClientRect();
+        const name = node.querySelector('.file-heading strong span');
+        const text = name.getBoundingClientRect();
+        const status = node.querySelector('.file-source-status').getBoundingClientRect();
+        const path = node.querySelector('.file-path').getBoundingClientRect();
+        const buttons = [...node.querySelectorAll('.file-actions button')].map(button => button.getBoundingClientRect());
+        return {
+          nameBesideIcon: icon.right < text.left && icon.top >= text.top && icon.top < text.top + 5,
+          nameWraps: text.height > parseFloat(getComputedStyle(name).lineHeight) + 1,
+          statusAtBottom: status.bottom > path.bottom && Math.abs(status.left - icon.left) < 1,
+          actionsBesideStatus: buttons.length === 2 && buttons.every(button =>
+            status.right < button.left && Math.abs((status.top + status.bottom) - (button.top + button.bottom)) <= 2),
+          iconOffset: icon.top - text.top,
+          statusOffset: status.left - icon.left,
+          actionsOffset: buttons.map(button => (status.top + status.bottom - button.top - button.bottom) / 2),
+        };
+      }),
+      paths: [...document.querySelectorAll('.file-path')].map(node => node.textContent),
       detailImage: document.querySelector('.detail .large-preview img')?.getBoundingClientRect().height,
-      previewCardBottom: document.querySelector('.files-preview-content').getBoundingClientRect().bottom,
+      previewCardBottom: document.querySelector('.preview-content').getBoundingClientRect().bottom,
+      sourcesTop: document.querySelector('.file-source-card').getBoundingClientRect().top,
+      sourcesBottom: document.querySelector('.file-source-card').getBoundingClientRect().bottom,
       lastFileBottom: document.querySelector('.file-entry:last-child').getBoundingClientRect().bottom,
       detailOverflow: getComputedStyle(document.querySelector('.detail')).overflow,
       scrollOverflow: getComputedStyle(document.querySelector('.detail-scroll')).overflow,
@@ -4646,11 +4942,22 @@ try {
       clientHeight: document.querySelector('.detail-scroll').clientHeight,
       cardOverflow: getComputedStyle(document.querySelector('.preview-content')).overflow
     }))()`);
-    assert.equal(preview.title, '2 个项目');
-    assert.deepEqual(preview.fileNames, ['甲 乙,丙.txt', '第二张.png']);
-    assert.deepEqual(preview.parents, ['C:/synthetic', 'C:/synthetic']);
+    assert.equal(preview.title, '文件预览');
+    assert.equal(preview.sourcesTitle, '文件来源列表');
+    assert.equal(preview.count, '2 项');
+    assert.equal(preview.titleAlignment, 0);
+    assert(
+      preview.fileLayout.every(
+        (file) => file.nameBesideIcon && file.statusAtBottom && file.actionsBesideStatus,
+      ),
+      JSON.stringify(preview.fileLayout),
+    );
+    assert(preview.fileLayout[1].nameWraps);
+    assert.deepEqual(preview.fileNames, fileNames);
+    assert.deepEqual(preview.paths, paths);
     assert(preview.detailImage > 320, JSON.stringify(preview));
-    assert(preview.previewCardBottom >= preview.lastFileBottom, JSON.stringify(preview));
+    assert(preview.previewCardBottom < preview.sourcesTop, JSON.stringify(preview));
+    assert(preview.sourcesBottom >= preview.lastFileBottom, JSON.stringify(preview));
     assert.equal(preview.detailOverflow, 'hidden');
     assert.equal(preview.scrollOverflow, 'auto');
     assert.equal(preview.imageMaxHeight, 'none');
@@ -4658,6 +4965,8 @@ try {
     assert(preview.scrollHeight > preview.clientHeight, JSON.stringify(preview));
     assert.equal(preview.cardOverflow, 'visible');
     await capture('u7-fluent-files-preview');
+    await evaluate("document.querySelector('.detail-scroll').scrollTop = document.querySelector('.detail-scroll').scrollHeight");
+    await capture('e1-file-row-alignment');
     await click('[data-id="row-2"]');
     await until(
       () => evaluate("document.querySelector('.detail img')?.naturalHeight === 800"),
@@ -4830,6 +5139,17 @@ try {
         "document.querySelector('.context-menu button:last-child').matches('.delete-record')",
       ),
     );
+    assert(
+      await evaluate(
+        "Array.from(document.querySelectorAll('.context-menu [role=menuitem]')).every(item=>!!item.querySelector('svg.ui-icon path'))",
+      ),
+    );
+    await click('.context-menu [aria-haspopup="menu"]');
+    assert(
+      await evaluate(
+        "document.querySelectorAll('.group-submenu [role=menuitem]').length > 0 && Array.from(document.querySelectorAll('.group-submenu [role=menuitem]')).every(item=>!!item.querySelector('svg.ui-icon path'))",
+      ),
+    );
     await click('.delete-record');
     await until(
       () => evaluate("document.activeElement.matches('.cancel-delete')"),
@@ -4855,7 +5175,10 @@ try {
     await evaluate(
       `window.emitEvent('compact-preview-changed',${JSON.stringify(floatingContent())})`,
     );
-    await until(() => evaluate("!!document.querySelector('.floating-title')"), '浮窗标题未显示');
+    await until(
+      () => evaluate("!!document.querySelector('.floating-record-card h2')"),
+      '浮窗标题未显示',
+    );
     assert.equal(
       await evaluate(
         "getComputedStyle(document.querySelector('.floating-preview')).backgroundColor",

@@ -112,12 +112,11 @@ impl Sequence<'_> {
             }
             PasteStage::Write => self.check_focus()?,
             PasteStage::Inject => {
-                return paster::inject_checked(
-                    self.request.target,
-                    &task.intent,
-                    self.focus,
-                    || self.request.check_target(),
-                )
+                return task.current_record(|| {
+                    paster::inject_checked(self.request.target, &task.intent, self.focus, || {
+                        self.request.check_target()
+                    })
+                })
             }
             _ => self.request.check_escape()?,
         }

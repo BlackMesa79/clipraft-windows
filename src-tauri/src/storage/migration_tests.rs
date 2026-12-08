@@ -42,7 +42,7 @@ fn t9_late_migration_failure_preserves_payload_and_retry_search() {
     assert_eq!(version(&conn), 0);
     drop(conn);
     let s = Storage::open(&root.0, &MASTER).unwrap();
-    assert_eq!(version(&s.conn), 4);
+    assert_eq!(version(&s.conn), migrations::VERSION);
     for clip in &clips {
         assert_eq!(s.load(&clip.hash()).unwrap().formats, clip.formats);
     }
@@ -1528,8 +1528,8 @@ fn migrated_legacy_library_accepts_latest_source_without_new_migration() {
     assert_eq!(
         reopened
             .conn
-            .query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+            .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        4
+        migrations::VERSION
     );
 }

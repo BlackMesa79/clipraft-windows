@@ -84,6 +84,7 @@ fn check(s: &Storage) {
 }
 // 仅供旧版迁移测试构造真实 v3/v2 结构，不让 v4 对象混进旧库夹具。
 pub(super) fn remove_v4(conn: &Connection) {
+    migrations::strip_editor_schema(conn).unwrap();
     conn.execute_batch("DROP TRIGGER items_search_insert; DROP TRIGGER items_search_delete; DROP TRIGGER items_search_update;
         DROP TABLE items_fts; DROP TABLE items_fts_map; DROP INDEX items_link;
         ALTER TABLE items DROP COLUMN search_pinyin; ALTER TABLE items DROP COLUMN is_link; PRAGMA user_version=3;").unwrap();
