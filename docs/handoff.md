@@ -5,7 +5,7 @@
 ## 当前基线
 
 - ClipRaft 是 Windows 剪贴板管理器，使用 Tauri 2、Rust、Vue 3、TypeScript 和 Vite。
-- 正式发布版本为 `0.11.1`，E2 已通过实机验收。单条文本或链接记录可在粘贴时转换大小写、去首尾空白或移除换行。 [v0.11.1 发布说明](https://github.com/BlackMesa79/clipraft-windows/releases/tag/v0.11.1)
+- 最新正式版为 [v0.12.0](https://github.com/BlackMesa79/clipraft-windows/releases/tag/v0.12.0)，发布提交 `12c7a4c`。Windows x64 提供 PaddleOCR 和 Windows OCR 两份 ZIP，用户已实机验收通过。
 - U8 自定义背景已验收，功能提交 `92a919c` 已随 `v0.8.0` 推送至 `main`。下载入口和更新日志已同步。
 - U7 Fluent 主题已通过用户测试并发布。默认主题显示名为「素笺」，持久化值仍为 `clipraft`，旧设置保持兼容。
 - Fluent 覆盖主面板、紧凑布局、设置页和相关窗口，支持浅深色、背景透出强度与主题化控件。共享开关组件 `src/SettingToggle.vue` 保留默认主题复选框和 Fluent 开关两种呈现。
@@ -42,9 +42,9 @@
 | 6 | U9 `0.10.0` | 已验收并发布 | 单文件记录按需读取本地 GIF 或动画 WebP，选中后由 WebView2 自动播放 |
 | 7 | E1 `0.11.0` | 已验收并发布 | 纯文本编辑与新建、记录备注，不依赖 U9/U10 |
 | 8 | E2 `0.11.1` | 已验收并发布 | 粘贴时文本转换，不改原记录 |
-| 9 | O1 `0.12.0` | 已验收，待发布 | 历史图片和单张图片文件按需识别，发布 PaddleOCR 和 Windows OCR 两版 |
-| 10 | U10a `0.12.0` | 已验收，待发布 | HTML 行内样式、列表和简单表格 |
-| 11 | U10b `0.12.0` | 已验收，待发布 | RTF 正文与基础字符样式 |
+| 9 | O1 `0.12.0` | 已验收并发布 | 历史图片和单张图片文件按需识别，发布 PaddleOCR 和 Windows OCR 两版 |
+| 10 | U10a `0.12.0` | 已验收并发布 | HTML 行内样式、列表和简单表格 |
+| 11 | U10b `0.12.0` | 已验收并发布 | RTF 正文与基础字符样式 |
 | 12 | A1 | 待定 | 安装包与官方 updater 自动安装更新，处理 ZIP 用户迁移 |
 | 并行 | 《孤星》皮肤 | 第十六稿设计中 | 公开分发前确认原作名称与素材边界 |
 
@@ -66,7 +66,7 @@
 
 ### 0.12.0 双版本发布约定
 
-- 用户已实测认可 PaddleOCR 效果。下次正式发布在同一个 Release 提供两份 Windows x64 ZIP，README 与发布说明的「下载与运行」均需分别注明适用场景，不能只发一个包。当前尚未发布。
+- 用户已实测认可 PaddleOCR 效果。自 0.12.0 起，同一个 Release 提供两份 Windows x64 ZIP，README 与发布说明的「下载与运行」分别注明适用场景。
 - `ClipRaft-0.12.0-windows-x64-PaddleOCR.zip` 默认启用 Cargo 特性 `paddle-ocr`，内置推理引擎，压缩包根目录随附 `ocr/small_det`、`ocr/small_rec` 各一对 ONNX 与 YAML 文件和模型清单。不编译 Windows OCR 识别流程。两版均不提供引擎选择。
 - `ClipRaft-0.12.0-windows-x64-WindowsOCR.zip` 使用 `--no-default-features` 构建，排除 PaddleOCR 推理依赖及整个 `ocr` 目录。界面按后端编译能力直接使用 Windows OCR，只显示已安装语言。两版共用相同数据格式，切换时退出旧实例、分别解压，避免混用程序文件。
 - 双版本构建命令为 `./scripts/build-ocr-variants.ps1 -OutputDirectory <新的输出目录> -Materials <许可材料目录>`。材料目录下的 `windows`、`paddle` 分别提供对应的 THIRD-PARTY 内容。本轮材料在 `.tools/ocr-variants/materials/`，脚本核对依赖清单后串行构建、归档、生成包内文件校验表及 ZIP。使用隔离缓存时先加载 `scripts/env.ps1` 并指定 `CARGO_TARGET_DIR`。正式发布另按项目流程冻结源码、生成发布元数据、核验两份附件和校验值，不能直接沿用旧单包发布脚本。
@@ -77,7 +77,7 @@
 ### 空搜索结果的键盘焦点
 
 - 当前类型无匹配记录时，从搜索框按 ↓ 仍会让空结果区获得焦点，方便继续用 ← / → 切换类型。空结果区不再绘制整块 WebView 默认轮廓，改为用中央图标的主题色提示焦点。其他控件的焦点样式不变。
-- 列表、卡片、紧凑三种布局均验证了无结果进入内容区、左右切换、保留搜索词及恢复首条匹配记录焦点。16 组状态和离屏回归通过，U2 共 219 项。最新双版验收包在 `.tools/empty-focus/packages/`，均通过校验和隔离启动。退出旧实例后可运行 `.tools/o1-check/native/Start-O1-Focus-PaddleOCR.ps1` 或 `Start-O1-Focus-WindowsOCR.ps1`。
+- 列表、卡片、紧凑三种布局均验证了无结果进入内容区、左右切换、保留搜索词及恢复首条匹配记录焦点。16 组状态和离屏回归通过，U2 共 219 项。空结果焦点修复阶段的验收包在 `.tools/empty-focus/packages/`，均通过校验和隔离启动。退出旧实例后可运行 `.tools/o1-check/native/Start-O1-Focus-PaddleOCR.ps1` 或 `Start-O1-Focus-WindowsOCR.ps1`。
 
 ### 加载反馈与长图重试
 
@@ -192,7 +192,7 @@
 
 ## 最近发布基线
 
-0.11.1 沿用 Windows x64 ZIP 解压运行方式。发布包、校验和 GitHub 发布回执位于 `.tools/github-v0.11.1/`。回归日志位于 `.tools/e2-check/`。
+0.12.0 发布包、构建输入快照、校验文件、发布说明与 GitHub 回执位于 `.tools/github-v0.12.0/`。原始验收程序与回归日志在 `.tools/empty-focus/`，两版第三方许可材料在 `.tools/ocr-variants/materials/`。
 
 ## F1 存储占用概览验收
 
@@ -235,3 +235,10 @@
 - 2026-12-12，`v0.11.1` 指向发布提交 `dbee920`，已推送至 `main` 并设为 GitHub 最新正式版。README 顶部和「快速上手」下载入口已同步。 [v0.11.1 发布说明](https://github.com/BlackMesa79/clipraft-windows/releases/tag/v0.11.1)
 - Windows x64 附件为 `ClipRaft-0.11.1-windows-x64.zip`，共 9,520,763 字节，SHA256 为 `5396af3cc50bc12b74d2f883c377201e235667b080532182ec3a7009fcddf91f`。已核对包内 586 个文件、EXE 版本资源、隔离启动和 GitHub 附件大小及摘要。公开下载首段 1 KiB 与本地一致，完整下载遇到连接重置和超时，未完成整包回下载校验。
 - 候选、正式及 GitHub 发布后的正文均通过离屏「关于」页验证。客户端仅显示与 `CHANGELOG.md` 一致的一条更新。发布包、校验值和回执归档于 `.tools/github-v0.11.1/`。
+
+## 0.12.0 发布记录
+
+- 2026-12-12，用户确认 0.12.0 实机验收通过。发布提交 `12c7a4c` 与附注标签 `v0.12.0` 已推送至 `main`，[GitHub Release](https://github.com/BlackMesa79/clipraft-windows/releases/tag/v0.12.0) 已设为最新正式版。README 顶部与快速上手提供两个下载入口。
+- [ClipRaft-0.12.0-windows-x64-PaddleOCR.zip](https://github.com/BlackMesa79/clipraft-windows/releases/download/v0.12.0/ClipRaft-0.12.0-windows-x64-PaddleOCR.zip)，45840134 字节，SHA-256 为 `f574153251319ae7944b540623ac458b6123f0d543634fe4108978742da3c990`。
+- [ClipRaft-0.12.0-windows-x64-WindowsOCR.zip](https://github.com/BlackMesa79/clipraft-windows/releases/download/v0.12.0/ClipRaft-0.12.0-windows-x64-WindowsOCR.zip)，9571037 字节，SHA-256 为 `4733b58ce132eb0f6859bf29a2adf999821480f9183379af703ee8ace0d1e8c6`。
+- 正式包使用与验收版逐字节一致的 EXE，包含 BUILD.json、文件校验表、第三方许可和 MPL 源码。两份 ZIP 均通过逐文件校验、资源检查和隔离启动。GitHub 附件摘要与本地相符。候选、正式和公开发布正文均已通过离屏「关于」页验证，只显示与 CHANGELOG.md 一致的 7 条更新。

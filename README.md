@@ -4,8 +4,9 @@
   <p><strong>ClipRaft · 你的内容，随时可用。</strong></p>
   <p>Windows 剪贴板管理器 · 快速粘贴 · 多格式历史 · 本地加密</p>
   <p>
-    <a href="https://github.com/BlackMesa79/clipraft-windows/releases/download/v0.11.1/ClipRaft-0.11.1-windows-x64.zip"><strong>下载 0.11.1 · Windows x64</strong></a> ·
-    <a href="https://github.com/BlackMesa79/clipraft-windows/releases/tag/v0.11.1">发布说明</a> ·
+    <a href="https://github.com/BlackMesa79/clipraft-windows/releases/download/v0.12.0/ClipRaft-0.12.0-windows-x64-PaddleOCR.zip"><strong>下载 0.12.0 · PaddleOCR 版</strong></a> ·
+    <a href="https://github.com/BlackMesa79/clipraft-windows/releases/download/v0.12.0/ClipRaft-0.12.0-windows-x64-WindowsOCR.zip"><strong>Windows OCR 轻量版</strong></a> ·
+    <a href="https://github.com/BlackMesa79/clipraft-windows/releases/tag/v0.12.0">发布说明</a> ·
     <a href="https://github.com/BlackMesa79/clipraft-windows/issues">问题反馈</a>
   </p>
   <p>
@@ -128,11 +129,16 @@ Fluent 主题采用 Windows 11 风格的表面、控件和转场效果，支持�
 
 ## 快速上手
 
-> **0.11.1** 已开放下载 [Windows x64 ZIP](https://github.com/BlackMesa79/clipraft-windows/releases/download/v0.11.1/ClipRaft-0.11.1-windows-x64.zip) · [发布说明](https://github.com/BlackMesa79/clipraft-windows/releases/tag/v0.11.1)。
+**0.12.0** 提供两个 Windows x64 版本，任选其一。两版都在本机识别图片文字，使用相同的历史和设置。[查看发布说明及 SHA-256 校验值](https://github.com/BlackMesa79/clipraft-windows/releases/tag/v0.12.0)
+
+| 下载 | 大小 | 适用场景 |
+| --- | ---: | --- |
+| [PaddleOCR 版（推荐）](https://github.com/BlackMesa79/clipraft-windows/releases/download/v0.12.0/ClipRaft-0.12.0-windows-x64-PaddleOCR.zip) | 45.84 MB | 自带离线模型，无需安装 Windows OCR 语言包。请保留与程序同级的 `ocr` 文件夹。 |
+| [Windows OCR 轻量版](https://github.com/BlackMesa79/clipraft-windows/releases/download/v0.12.0/ClipRaft-0.12.0-windows-x64-WindowsOCR.zip) | 9.57 MB | 适合偏好小体积、已安装对应语言光学字符识别功能的用户。 |
 
 **运行环境：** Windows x64，需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。当前以 Windows 11 为主要验证环境，Windows 10 兼容性仍待进一步验证。
 
-下载 ZIP 包后：
+升级或切换版本时，请先从托盘退出旧实例，再将所选 ZIP 完整解压到独立文件夹。建议升级前导出密码保护的备份。
 
 1. **解压并启动**：将压缩包解压到独立文件夹，双击 `ClipRaft.exe`，程序会驻留系统托盘。
 2. **试一次快速粘贴**：依次复制两段不同的文字，在输入框按住 **Ctrl + Shift**、点按 **V**，再松开修饰键，即可粘贴第一段文字。
