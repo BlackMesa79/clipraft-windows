@@ -11,19 +11,29 @@ use windows::{
     },
 };
 
-fn target(storage: &Storage, id: &str) -> Result<tauri::Url, String> {
+fn link_record(storage: &Storage, id: &str) -> Result<crate::model::Clip, String> {
     let item = storage.preview_item(id).map_err(|_| "链接记录不存在")?;
     if item.sensitive {
         return Err("请先取消此链接记录的敏感标记".into());
     }
-    let clip = storage
+    storage
         .load_for_paste(id)
-        .map_err(|_| "记录已删除、到期或内容不可用，请刷新后重试")?;
+        .map_err(|_| "记录已删除、到期或内容不可用，请刷新后重试".into())
+}
+
+fn target(storage: &Storage, id: &str) -> Result<tauri::Url, String> {
+    let clip = link_record(storage, id)?;
     let text = clip.text().unwrap_or_default();
     if !crate::storage::is_link(clip.kind(), &text) {
         return Err("此记录不是可打开的 HTTP 或 HTTPS 链接".into());
     }
     tauri::Url::parse(text.trim()).map_err(|_| "链接地址无效".into())
+}
+
+fn rich_target(clip: &crate::model::Clip, index: usize) -> Result<tauri::Url, String> {
+    crate::rich_preview::from_clip(clip)
+        .and_then(|preview| tauri::Url::parse(preview.links.get(index)?).ok())
+        .ok_or_else(|| "此链接不可用，请刷新记录后重试".into())
 }
 
 struct ShellApartment;
@@ -69,16 +79,22 @@ fn launch_result(code: isize) -> Result<(), String> {
 #[tauri::command]
 pub async fn open_link(
     id: String,
+    index: Option<usize>,
     window: WebviewWindow,
     state: tauri::State<'_, Arc<State>>,
 ) -> Result<(), String> {
-    if window.label() != "main" {
+    if window.label() != "main" || state.smoke {
         return Err("仅主窗口可打开链接记录".into());
     }
     let shared = state.inner().clone();
     launch_in_browser(move || {
         let storage = shared.storage.lock().map_err(|_| "存储不可用")?;
-        target(&storage, &id)
+        let Some(index) = index else {
+            return target(&storage, &id);
+        };
+        let clip = link_record(&storage, &id)?;
+        drop(storage);
+        rich_target(&clip, index)
     })
     .await
 }

@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted, ref } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { directoryLabel } from './directoryDisplay';
+import LoadingStatus from './LoadingStatus.vue';
 const props = defineProps<{ disabled: boolean; unsaved: boolean }>();
 const emit = defineEmits<{ busy: [active: boolean] }>();
 interface DirectoryStatus {
@@ -166,7 +167,7 @@ onUnmounted(() => {
         }}</p>
       </template>
     </template>
-    <p v-else-if="!error" role="status">正在读取数据目录…</p>
+    <LoadingStatus v-else-if="!error" layout="inline" label="正在读取数据目录…" />
     <div v-if="plan" class="directory-confirm" role="group" aria-label="确认数据迁移">
       <template v-if="plan.backup"
         ><p>迁移前备份位置</p

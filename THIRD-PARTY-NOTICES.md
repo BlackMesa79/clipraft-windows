@@ -8,6 +8,10 @@ ClipRaft 原创代码采用 [MIT 许可证](LICENSE)。第三方组件保留各�
 
 本地二进制 ZIP 随附 `THIRD-PARTY/`，包含依赖清单、许可文本、原生组件许可及相关源码归档。清单是保守的依赖集合，包含部分构建期组件，不表示所有条目均进入最终二进制。SQLCipher/SQLite、OpenSSL、zstd 等原生组件的许可材料一并保留。
 
+## PaddleOCR 版
+
+仅 PaddleOCR 版包含 [pure-onnx-ocr](https://github.com/siska-tech/pure-onnx-ocr) 及 PaddlePaddle 发布的 [PP-OCRv6 Small 检测模型](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx)和[识别模型](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx)。两个模型的 ONNX 与 YAML 文件未经修改，来源版本和 SHA-256 见包内 `ocr/ocr-models.json`，Apache-2.0 许可正文见 `THIRD-PARTY/rust/pure-onnx-ocr-0.3.2/LICENSE-APACHE`。
+
 ## MPL-2.0 组件
 
 当前锁定依赖包含以下采用 MPL-2.0 的组件。它们按原许可使用，项目整体的 MIT 授权不会覆盖这些组件。

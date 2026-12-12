@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue';
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue';
 const now = ref(Date.now());
 const MAX_DATE_MS = 8_640_000_000_000_000;
@@ -180,14 +181,9 @@ defineExpose({ element });
         >↵</span
       >
     </button>
-    <p v-if="!quick" class="detail-note" role="status">{{
-      loading
-        ? '正在加载…'
-        : hasMore
-          ? '向下滚动加载更多'
-          : filtered
-            ? '已加载全部匹配记录'
-            : '已加载全部历史'
+    <LoadingStatus v-if="!quick && loading" layout="inline" label="正在加载…" />
+    <p v-else-if="!quick" class="detail-note" role="status">{{
+      hasMore ? '向下滚动加载更多' : filtered ? '已加载全部匹配记录' : '已加载全部历史'
     }}</p>
   </section>
 </template>

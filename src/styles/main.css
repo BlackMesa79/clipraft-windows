@@ -603,6 +603,13 @@
 .main-window .empty h2 {
   color: var(--text);
 }
+/* 空结果仍需接收方向键，用图标提示焦点，避免描出整个内容区。 */
+.main-window .empty:focus-visible {
+  outline: none;
+}
+.main-window .empty:focus-visible > span {
+  color: var(--accent);
+}
 .main-window .context-menu {
   background: var(--bg);
   border-color: var(--line);
@@ -1619,6 +1626,18 @@
   height: auto;
   max-height: none;
   object-fit: contain;
+}
+.main-window .detail .large-preview .image-placeholder {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  line-height: 1.55;
+  border-radius: var(--radius-placeholder);
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* R13：分组颜色按身份贯穿侧栏、记录、详情和菜单；主题只改变明度。 */

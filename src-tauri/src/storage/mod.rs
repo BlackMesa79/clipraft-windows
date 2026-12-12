@@ -970,6 +970,8 @@ fn item_view(r: &rusqlite::Row<'_>) -> rusqlite::Result<ItemView> {
     view.thumbnail = r.get(13)?;
     view.preview = r.get(14)?;
     view.is_link = r.get::<_, bool>(15)? && !view.sensitive;
+    view.ocr_file = view.kind == "files"
+        && matches!(view.files.as_slice(), [path] if crate::thumbnail::image_file(std::path::Path::new(path)));
     if view.sensitive {
         if !serde_json::from_str::<serde_json::Value>(&json)
             .ok()

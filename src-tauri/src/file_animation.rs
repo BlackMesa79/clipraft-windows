@@ -12,13 +12,19 @@ use tauri::{ipc::Response, WebviewWindow};
 
 const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
 
+pub(crate) fn bounded_gif(bytes: &[u8]) -> bool {
+    bytes.len() as u64 <= MAX_FILE_BYTES && metadata::Format::Gif.is_bounded_animation(bytes)
+}
+
 struct Source {
     path: PathBuf,
     has_poster: bool,
+    failed_preview: bool,
 }
 
 #[derive(serde::Serialize)]
 pub(crate) struct Availability {
+    animated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     poster: Option<Vec<u8>>,
 }
@@ -39,6 +45,7 @@ fn source(storage: &Mutex<Storage>, id: &str) -> Option<Source> {
     Some(Source {
         path: PathBuf::from(path),
         has_poster: item.thumbnail.is_some() || item.preview.is_some(),
+        failed_preview: item.ocr_file && item.placeholder.is_some(),
     })
 }
 
@@ -73,16 +80,40 @@ fn load<T>(
     (source(storage, id)?.path == original.path).then_some(result)
 }
 
+fn availability(storage: &Mutex<Storage>, id: &str) -> Option<Availability> {
+    let original = source(storage, id)?;
+    if let Some(bytes) = read_animation(&original.path) {
+        let poster = if original.has_poster {
+            None
+        } else {
+            crate::thumbnail::animation_poster(&bytes)
+        };
+        return (source(storage, id)?.path == original.path).then_some(Availability {
+            animated: true,
+            poster,
+        });
+    }
+    if original.has_poster || !original.failed_preview {
+        return None;
+    }
+    // 旧记录可能只缓存了长图解码失败提示。按需重试，不改写历史。
+    let poster = crate::thumbnail::recover_file_preview(&original.path)?;
+    (source(storage, id)?.path == original.path).then_some(Availability {
+        animated: false,
+        poster: Some(poster),
+    })
+}
+
 async fn for_window<T: Send + 'static>(
     window: WebviewWindow,
     state: Arc<State>,
     id: String,
-    prepare: impl FnOnce(Vec<u8>, bool) -> T + Send + 'static,
+    prepare: impl FnOnce(&Mutex<Storage>, &str) -> Option<T> + Send + 'static,
 ) -> Option<T> {
     if !matches!(window.label(), "main" | "preview") {
         return None;
     }
-    tauri::async_runtime::spawn_blocking(move || load(&state.storage, &id, prepare))
+    tauri::async_runtime::spawn_blocking(move || prepare(&state.storage, &id))
         .await
         .ok()
         .flatten()
@@ -94,18 +125,7 @@ pub(crate) async fn check_file_animation(
     window: WebviewWindow,
     state: tauri::State<'_, Arc<State>>,
 ) -> Result<Option<Availability>, String> {
-    Ok(
-        for_window(window, state.inner().clone(), id, |bytes, has_poster| {
-            Availability {
-                poster: if has_poster {
-                    None
-                } else {
-                    crate::thumbnail::animation_poster(&bytes)
-                },
-            }
-        })
-        .await,
-    )
+    Ok(for_window(window, state.inner().clone(), id, availability).await)
 }
 
 #[tauri::command]
@@ -114,8 +134,10 @@ pub(crate) async fn load_file_animation(
     window: WebviewWindow,
     state: tauri::State<'_, Arc<State>>,
 ) -> Result<Response, &'static str> {
-    for_window(window, state.inner().clone(), id, |bytes, _| bytes)
-        .await
-        .map(Response::new)
-        .ok_or("动图源文件已变化或无法播放")
+    for_window(window, state.inner().clone(), id, |storage, id| {
+        load(storage, id, |bytes, _| bytes)
+    })
+    .await
+    .map(Response::new)
+    .ok_or("动图源文件已变化或无法播放")
 }

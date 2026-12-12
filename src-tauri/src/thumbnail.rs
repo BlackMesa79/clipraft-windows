@@ -95,9 +95,15 @@ fn encode_preview(image: DynamicImage) -> Option<Preview> {
             transparent,
         )
     };
+    const LONG_PREVIEW_HEIGHT: u32 = 6000;
+    let dimensions = if image.height() > image.width() * 2 {
+        (360, LONG_PREVIEW_HEIGHT)
+    } else {
+        (800, 800)
+    };
     Some(Preview {
         png: Some(encode(256u32, 160u32)?),
-        large_png: Some(encode(800u32, 800u32)?),
+        large_png: Some(encode(dimensions.0, dimensions.1)?),
         placeholder: None,
     })
 }
@@ -108,13 +114,39 @@ fn unavailable(reason: String) -> Preview {
         placeholder: Some(reason),
     }
 }
-fn image_file(path: &Path) -> bool {
+pub(crate) fn image_file(path: &Path) -> bool {
     path.extension().and_then(|s| s.to_str()).is_some_and(|s| {
         matches!(
             s.to_ascii_lowercase().as_str(),
             "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp"
         )
     })
+}
+fn read_image_file(file: std::fs::File, size: u64) -> Result<Vec<u8>, &'static str> {
+    if size > FILE_LIMIT {
+        return Err("图片文件超过 50 MiB，未生成预览");
+    }
+    let mut bytes = Vec::new();
+    // 二次限制实际读取量，避免文件在检查大小后增长。
+    file.take(FILE_LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "图片文件读取失败")?;
+    if bytes.len() as u64 > FILE_LIMIT {
+        return Err("图片文件超过 50 MiB，未生成预览");
+    }
+    Ok(bytes)
+}
+pub(crate) fn ocr_file(path: &Path) -> anyhow::Result<DynamicImage> {
+    if !image_file(path) {
+        anyhow::bail!("请选择受支持的图片文件");
+    }
+    let (file, size) = crate::local_preview_file::open(path)
+        .ok_or_else(|| anyhow::anyhow!("原图不可用，请确认文件仍在本地且可读取"))?;
+    let bytes = read_image_file(file, size).map_err(anyhow::Error::msg)?;
+    decode::decode_file(&bytes).ok_or_else(|| anyhow::anyhow!("图片文件无法解码或超过解码资源限制"))
+}
+pub(crate) fn recover_file_preview(path: &Path) -> Option<Vec<u8>> {
+    encode_preview(ocr_file(path).ok()?)?.large_png
 }
 fn generate_file(path: &Path) -> Preview {
     let read = || -> Result<Vec<u8>, &'static str> {
@@ -124,26 +156,22 @@ fn generate_file(path: &Path) -> Preview {
         if !metadata.is_file() {
             return Err("图片路径不是普通文件");
         }
-        if metadata.len() > FILE_LIMIT {
-            return Err("图片文件超过 50 MiB，未生成预览");
-        }
-        let mut bytes = Vec::new();
-        // 二次限制实际读取量，避免文件在检查大小后增长。
-        file.take(FILE_LIMIT + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| "图片文件读取失败")?;
-        if bytes.len() as u64 > FILE_LIMIT {
-            return Err("图片文件超过 50 MiB，未生成预览");
-        }
-        Ok(bytes)
+        read_image_file(file, metadata.len())
     };
     match read() {
-        Ok(bytes) => decode_image(&bytes)
+        Ok(bytes) => decode::decode_file(&bytes)
             .and_then(encode_preview)
             .unwrap_or_else(|| unavailable("图片文件无法解码或超过解码资源限制".into())),
         Err(reason) => unavailable(reason.into()),
     }
 }
+pub(crate) fn decode_format(name: &str, bytes: &[u8]) -> Option<DynamicImage> {
+    if name == "PNG" {
+        return decode_image(bytes);
+    }
+    decode_dib(bytes)
+}
+
 pub fn generate(clip: &Clip) -> Preview {
     if let Some(files) = clip.get("CF_HDROP").and_then(crate::model::decode_hdrop) {
         if let Some(path) = files.first().map(Path::new).filter(|p| image_file(p)) {
@@ -158,11 +186,7 @@ pub fn generate(clip: &Clip) -> Preview {
     let mut failure = None;
     for name in image_priority() {
         if let Some(b) = clip.get(name) {
-            let decoded = if name == "PNG" {
-                decode_image(b)
-            } else {
-                decode_dib(b)
-            };
+            let decoded = decode_format(name, b);
             if let Some(preview) = decoded.and_then(encode_preview) {
                 return preview;
             }

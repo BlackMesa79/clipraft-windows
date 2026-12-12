@@ -39,6 +39,25 @@ fn text(value: &str) -> Clip {
 }
 
 #[test]
+fn rich_links_resolve_only_web_destinations_from_saved_content() {
+    let mut clip = text("站点");
+    let html="Version:1.0\r\nSourceURL:https://example.org/path/\r\n<a href='../user'><span style='color:#ff6699'>站点</span></a><a href='javascript:alert(1)'>脚本</a><a href='file:///C:/test'>文件</a><a href='https://example.org@evil.invalid'>不安全</a>";
+    clip.formats.push(FormatData {
+        name: "HTML Format".into(),
+        bytes: html.as_bytes().to_vec(),
+    });
+    let preview = crate::rich_preview::from_clip(&clip).unwrap();
+    assert_eq!(preview.links, ["https://example.org/user"]);
+    assert_eq!(
+        rich_target(&clip, 0).unwrap().as_str(),
+        "https://example.org/user"
+    );
+    assert!(rich_target(&clip, 1).is_err());
+    let json = serde_json::to_string(&preview).unwrap();
+    assert!(json.contains("\"link\":0") && !json.contains("alert("));
+}
+
+#[test]
 fn complete_saved_url_is_used_and_link_flag_reaches_all_views() {
     let mut fixture = Fixture::new("complete");
     let storage = fixture.storage.as_mut().unwrap();

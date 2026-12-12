@@ -12,6 +12,8 @@ pub struct Clip {
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ItemView {
+    #[serde(skip_deserializing, skip_serializing_if = "std::ops::Not::not")]
+    pub ocr_file: bool,
     #[serde(default)]
     pub is_link: bool,
     #[serde(default)]

@@ -9,6 +9,7 @@ mod history_index;
 mod main_window;
 mod maintenance;
 mod merge_paste;
+pub(crate) mod ocr;
 mod panel_controller;
 mod paste_job;
 mod settings_update;

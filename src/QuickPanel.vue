@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
@@ -104,8 +105,10 @@ onUnmounted(() => {
         <span aria-hidden="true">/</span>
         <span class="count-total">{{ panel.total }}</span><span>条</span>
       </span>
-      <section v-if="panel.loading" class="empty" role="status" aria-busy="true"
-        ><h2>正在加载所选记录…</h2><p>可继续选择，松开修饰键粘贴当前项。</p></section
+      <section v-if="panel.loading" class="empty" aria-busy="true"
+        ><LoadingStatus layout="inline" label="正在加载所选记录…" /><p
+          >可继续选择，松开修饰键粘贴当前项。</p
+        ></section
       >
       <section v-else-if="!items.length && error" class="empty" role="status"
         ><h2>所选记录暂时无法显示</h2><p>继续选择可重试。</p></section

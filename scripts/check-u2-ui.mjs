@@ -3604,6 +3604,35 @@ try {
       assert.equal(await selected(), 'k1-image');
       assert.equal(await k1Group(), '8');
     });
+    await test('K1 空结果键盘焦点不描整框并可切回有结果类型 ' + mode, async () => {
+      await k1Setup(mode);
+      await appearance({ skin: 'fluent', theme: mode === 'cards' ? 'dark' : 'light' });
+      await click('.kind-filters button:nth-child(3)');
+      await k1Key('f', 2);
+      await send('Input.insertText', { text: '测试文本' });
+      await until(
+        () => evaluate("document.querySelector('.empty h2')?.textContent==='没有匹配的记录'"),
+        '图片类型未进入空结果',
+      );
+      const iconColor = () =>
+        evaluate("getComputedStyle(document.querySelector('.empty > span')).color");
+      const unfocused = await iconColor();
+      await k1Key('ArrowDown');
+      await until(
+        () => evaluate("document.activeElement.matches('.empty:focus-visible')"),
+        '空结果未获键盘焦点',
+      );
+      if (mode === 'list') await capture('k1-empty-focus');
+      assert.equal(await evaluate('getComputedStyle(document.activeElement).outlineStyle'), 'none');
+      assert.notEqual(await iconColor(), unfocused);
+      await k1Key('ArrowRight');
+      await until(async () => (await k1Kind()) === '文件', '未切换到文件');
+      await k1Key('ArrowLeft');
+      await k1Key('ArrowLeft');
+      await until(async () => (await selected()) === 'k1-text-a', '未恢复文本搜索结果');
+      assert.equal(await evaluate("document.querySelector('.searchbox input').value"), '测试文本');
+      assert.ok(await evaluate("document.activeElement.matches('.item')"));
+    });
     await test('K1 三布局搜索光标保护与进入列表返回搜索 ' + mode, async () => {
       await k1Setup(mode);
       await k1Key('f', 2);
@@ -3988,9 +4017,329 @@ try {
       });
     }
   }
-  const richSetup = async (mode = 'list') => {
+  await test('O1 图片选字、反向联动和复制选区', async () => {
+    await k1Setup('cards');
+    await evaluate(`(()=>{
+      const original=window.__TAURI_INTERNALS__.invoke;
+      const canvas=document.createElement('canvas');canvas.width=640;canvas.height=400;
+      const ctx=canvas.getContext('2d');ctx.fillStyle='#f6f8fb';ctx.fillRect(0,0,640,400);
+      ctx.fillStyle='#15343c';ctx.font='32px Microsoft YaHei';ctx.textBaseline='top';
+      const rows=['图片文字识别','拖动选中文字','选区双向联动'].map((text,i)=>{
+        const y=60+i*78;ctx.fillText(text,64,y);
+        return {text,bounds:[.1,y/400,.4,(y+36)/400]};
+      });
+      window.__TAURI_INTERNALS__.invoke=async(cmd,args)=>{
+        if(cmd==='copy_ocr_text'){window.copiedResult=args.text;return;}
+        if(cmd!=='recognize_image')return original(cmd,args);
+        return {language:'',languages:[],preview:canvas.toDataURL(),rows,text:rows.map(r=>r.text).join('\\n')};
+      };
+    })()`);
+    await click('[data-id="k1-image"]');
+    await click('[aria-label="识别图片文字"]');
+    await until(
+      () => evaluate("document.querySelector('.ocr-canvas img')?.naturalWidth===640"),
+      '未显示识别图片',
+    );
+    assert.equal(await evaluate("document.querySelectorAll('.record-editor select').length"), 0);
+    const rect = await evaluate(
+      "document.querySelectorAll('.ocr-line')[1].getBoundingClientRect().toJSON()",
+    );
+    const pointer = (type, offset) =>
+      send('Input.dispatchMouseEvent', {
+        type,
+        x: rect.x + rect.width * offset,
+        y: rect.y + rect.height / 2,
+        button: 'left',
+        buttons: type === 'mouseReleased' ? 0 : 1,
+        clickCount: 1,
+      });
+    await pointer('mousePressed', 0.36);
+    await pointer('mouseMoved', 0.93);
+    await pointer('mouseReleased', 0.93);
+    const selectedText = () =>
+      evaluate(
+        `(()=>{const t=document.querySelector('.record-editor textarea');return t.value.slice(t.selectionStart,t.selectionEnd)})()`,
+      );
+    assert.equal(await selectedText(), '选中文字');
+    await capture('o1-linked');
+    await click('.record-editor-actions button');
+    assert.equal(await evaluate('window.copiedResult'), '选中文字');
+    await pointer('mousePressed', 0.4);
+    await pointer('mouseReleased', 0.4);
+    assert.equal(await selectedText(), '拖动选中文字');
+    await evaluate(`document.querySelector('.record-editor textarea').setSelectionRange(0,2)`);
+    await until(
+      () =>
+        evaluate(
+          "!!document.querySelector('.ocr-line i') && !!document.querySelector('.ocr-line').querySelector('i')",
+        ),
+      '反向选区未标注',
+    );
+    await evaluate(
+      `(()=>{const t=document.querySelector('.record-editor textarea');t.value+='修改';t.dispatchEvent(new Event('input',{bubbles:true}))})()`,
+    );
+    assert.equal(await evaluate("document.querySelectorAll('.ocr-line').length"), 0);
+  });
+  await test('O1 长图末行定位、复制快捷键与反向滚动', async () => {
+    await k1Setup('list');
+    await appearance({ skin: 'fluent', theme: 'dark' });
+    await evaluate(`(()=>{
+      const original=window.__TAURI_INTERNALS__.invoke;
+      const c=document.createElement('canvas');c.width=600;c.height=4800;
+      const ctx=c.getContext('2d');ctx.fillStyle='#1d252e';ctx.fillRect(0,0,600,4800);
+      ctx.fillStyle='#ffffff';ctx.font='26px Microsoft YaHei';
+      const rows=Array.from({length:100},(_,i)=>{
+        const text='合成测试文本 '+(i+1);ctx.fillText(text,30,48*i+33);
+        return {text,bounds:[.05,(48*i+7)/4800,.37,(48*i+37)/4800]};
+      });
+      window.__TAURI_INTERNALS__.invoke=async(cmd,args)=>{
+        if(cmd==='copy_ocr_text'){window.copiedResult=args.text;return;}
+        if(cmd!=='recognize_image')return original(cmd,args);
+        return {language:'',languages:[],preview:c.toDataURL(),rows,text:rows.map(r=>r.text).join('\\n')};
+      };
+    })()`);
+    await click('[data-id="k1-image"]');
+    await click('[aria-label="识别图片文字"]');
+    await until(
+      () => evaluate("document.querySelector('.ocr-canvas img')?.naturalHeight===4800"),
+      '未显示长图',
+    );
+    await evaluate("document.querySelector('.ocr-line:last-child').scrollIntoView({block:'end'})");
+    const point = await evaluate(
+      `(()=>{const r=document.querySelector('.ocr-line:last-child').getBoundingClientRect();return {x:r.x+20,y:r.y+r.height/2}})()`,
+    );
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+    assert.ok(await evaluate("document.querySelector('.record-editor textarea').scrollTop>0"));
+    await evaluate(
+      "document.querySelector('.record-editor textarea').dispatchEvent(new ClipboardEvent('copy',{cancelable:true}))",
+    );
+    assert.equal(await evaluate('window.copiedResult'), '合成测试文本 100');
+    await capture('o1-long');
+    await evaluate("document.querySelector('.record-editor textarea').setSelectionRange(0,4)");
+    await until(
+      () => evaluate("document.querySelector('.ocr-scroll').scrollTop<30"),
+      '未滚动到对应原图',
+    );
+  });
+  await test('O1 系统版仅提供 Windows OCR 和语言选择', async () => {
+    await k1Setup('cards');
+    await evaluate(`window.originalOcr=window.__TAURI_INTERNALS__.invoke;
+      window.__TAURI_INTERNALS__.invoke=async(cmd,args)=>{
+        if(cmd!=='recognize_image')return window.originalOcr(cmd,args);
+        window.calls.push({cmd,args});
+        return {language:'en-US',languages:[{tag:'en-US',name:'英语'}],text:'Windows OCR'};
+      }`);
+    await click('[data-id="k1-image"]');
+    await click('[aria-label="识别图片文字"]');
+    assert.equal(
+      await evaluate("'engine' in window.calls.find(c=>c.cmd==='recognize_image').args.request"),
+      false,
+    );
+    assert.equal(await evaluate("document.querySelectorAll('.record-editor select').length"), 1);
+    assert.equal(
+      await evaluate("document.querySelector('.record-editor select').getAttribute('aria-label')"),
+      '识别语言',
+    );
+    await capture('o1-windows-only');
+  });
+  await test('O1 加载中显示动态进度，取消后忽略返回的文字', async () => {
+    await k1Setup('list');
+    await appearance({ skin: 'fluent', theme: 'light' });
+    await evaluate(`window.originalOcr=window.__TAURI_INTERNALS__.invoke;
+      window.__TAURI_INTERNALS__.invoke=(cmd,args)=>cmd==='recognize_image'
+        ?new Promise(resolve=>window.finishOcr=()=>resolve({language:'',languages:[],text:'迟到结果'}))
+        :window.originalOcr(cmd,args)`);
+    await click('[data-id="k1-image"]');
+    await click('[aria-label="识别图片文字"]');
+    const ring = "document.querySelector('.record-editor .progress-ring')";
+    await pause(250);
+    const first = await evaluate(`getComputedStyle(${ring}).transform`);
+    await pause(150);
+    assert.notEqual(await evaluate(`getComputedStyle(${ring}).transform`), first);
+    await capture('loading-ocr');
+    await send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+    });
+    try {
+      assert.equal(await evaluate(`${ring}.getAnimations({subtree:true}).length`), 0);
+    } finally {
+      await send('Emulation.setEmulatedMedia', { features: [] });
+    }
+    await click('.record-editor-actions button');
+    await evaluate('window.finishOcr()');
+    assert.equal(await evaluate("!!document.querySelector('.record-editor')"), false);
+  });
+  await test('O1 加载长图时不展示历史失败信息', async () => {
+    await k1Setup('list');
+    await appearance({ skin: 'fluent', theme: 'light' });
+    await evaluate(`(()=>{
+      const original=window.__TAURI_INTERNALS__.invoke;
+      window.__TAURI_INTERNALS__.invoke=(cmd,args)=>{
+        if(cmd!=='check_file_animation')return original(cmd,args);
+        return new Promise(resolve=>window.finishPoster=()=>{
+          const canvas=document.createElement('canvas');
+          canvas.width=120;canvas.height=800;
+          canvas.getContext('2d').fillRect(0,0,120,800);
+          resolve({animated:false,poster:Array.from(atob(canvas.toDataURL().split(',')[1]),c=>c.charCodeAt(0))});
+        });
+      };
+      window.rows=[{id:'old-long',kind:'files',summary:'长图',formats:['CF_HDROP'],files:['C:/synthetic.jpg'],ocr_file:true,placeholder:'图片文件无法解码或超过解码资源限制'}];
+      window.emitEvent('history-changed');
+    })()`);
+    await until(() => evaluate("typeof window.finishPoster==='function'"), '未开始恢复预览');
+    await pause(400);
+    assert.equal(await evaluate("document.querySelectorAll('.detail .progress-ring').length"), 1);
+    assert.equal(
+      await evaluate("document.querySelector('.detail').textContent.includes('无法解码')"),
+      false,
+    );
+    await capture('loading-long');
+    await evaluate('window.finishPoster()');
+    await until(
+      () => evaluate("document.querySelector('.detail .large-preview img')?.naturalHeight===800"),
+      '长图未恢复',
+    );
+    assert.equal(
+      await evaluate(
+        "!!document.querySelector('.detail .loading-status,.detail .image-placeholder')",
+      ),
+      false,
+    );
+  });
+  await test('O1 单张图片文件识别入口', async () => {
+    await k1Setup('cards');
+    await click('[data-id="k1-file"]');
+    assert.equal(
+      await evaluate('!!document.querySelector(\'[aria-label="识别图片文字"]\')'),
+      false,
+    );
+    await evaluate(`window.rows=[{id:'o1-file',kind:'files',summary:'图片文件',formats:['CF_HDROP'],
+      files:['C:/synthetic.png'],ocr_file:true,placeholder:'图片文件无法解码或超过解码资源限制'}];window.emitEvent('history-changed')`);
+    await until(async () => (await selected()) === 'o1-file', '图片文件未选中');
+    assert.ok(
+      await evaluate(
+        `document.querySelector('.detail .image-placeholder').getBoundingClientRect().top >= document.querySelector('.record-preview-actions').getBoundingClientRect().bottom`,
+      ),
+    );
+    await capture('o1-placeholder');
+    await evaluate(`window.originalOcr=window.__TAURI_INTERNALS__.invoke;
+      window.__TAURI_INTERNALS__.invoke=(cmd,args)=>{
+        if(cmd!=='recognize_image')return window.originalOcr(cmd,args);
+        window.calls.push({cmd,args});
+        return Promise.resolve({language:'',languages:[],text:'图片文件识别'});
+      }`);
+    await click('[aria-label="识别图片文字"]');
+    assert.deepEqual(
+      await evaluate("window.calls.find(c=>c.cmd==='recognize_image').args.request"),
+      {
+        id: 'o1-file',
+        reveal: false,
+        language: null,
+      },
+    );
+    await capture('o1-paddle');
+  });
+  await test('O1 图片文件右键识别，缺少模型时提示重新解压', async () => {
+    await k1Setup('compact');
+    await evaluate(`window.rows=[{id:'o1-photo',kind:'files',summary:'图片文件',formats:['CF_HDROP'],
+      files:['C:/synthetic.jpg'],ocr_file:true}];window.emitEvent('history-changed')`);
+    await until(async () => (await selected()) === 'o1-photo', '紧凑列表未载入图片文件');
+    await evaluate(`window.originalOcr=window.__TAURI_INTERNALS__.invoke;
+      window.__TAURI_INTERNALS__.invoke=async(cmd,args)=>{
+        if(cmd!=='recognize_image')return window.originalOcr(cmd,args);
+        throw new Error('未找到 PaddleOCR 模型，请将 ocr 目录与程序一起解压');
+      };
+      document.querySelector('[data-id="o1-photo"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
+    await evaluate(
+      "[...document.querySelectorAll('.context-menu button')].find(b=>b.textContent.trim()==='识别图片文字').click()",
+    );
+    await until(
+      () =>
+        evaluate(
+          "document.querySelector('.record-editor')?.textContent.includes('未找到 PaddleOCR 模型')",
+        ),
+      '未提示缺失模型',
+    );
+    assert.equal(await evaluate("document.querySelectorAll('.record-editor select').length"), 0);
+  });
+  await test('O1 图片识别、切换语言、复制与存为新记录', async () => {
+    await k1Setup('cards');
+    await appearance({ skin: 'fluent', theme: 'dark' });
+    await installEditorMock();
+    await evaluate(`(()=>{
+      const original=window.__TAURI_INTERNALS__.invoke;
+      window.__TAURI_INTERNALS__.invoke=async(cmd,args)=>{
+        if(cmd==='recognize_image'){
+          window.calls.push({cmd,args});
+          const language=args.request.language||'en-US';
+          return {language,languages:[{tag:'en-US',name:'英语'},{tag:'zh-Hans-CN',name:'简体中文'}],
+            text:language==='en-US'?'ClipRaft':'图片文字识别'};
+        }
+        if(cmd==='copy_ocr_text'){window.calls.push({cmd,args});return;}
+        return original(cmd,args);
+      };
+    })()`);
+    await click('[data-id="k1-image"]');
+    assert.equal(await evaluate("window.calls.some(c=>c.cmd==='recognize_image')"), false);
+    await click('[aria-label="识别图片文字"]');
+    assert.equal(
+      await evaluate("document.querySelector('.record-editor textarea').value"),
+      'ClipRaft',
+    );
+    await change('[aria-label="识别语言"]', 'zh-Hans-CN');
+    await until(
+      () => evaluate("document.querySelector('.record-editor textarea')?.value==='图片文字识别'"),
+      '未更新识别结果',
+    );
+    await capture('o1-result');
+    await click('.record-editor-actions button');
+    assert.deepEqual(await evaluate("window.calls.find(c=>c.cmd==='copy_ocr_text').args"), {
+      text: '图片文字识别',
+    });
+    await click('.record-editor-submit');
+    assert.deepEqual(
+      await evaluate(
+        "window.calls.filter(c=>c.cmd==='save_record').map(c=>[c.args.request.mode,c.args.request.text])",
+      ),
+      [['create', '图片文字识别']],
+    );
+  });
+  await test('O1 紧凑菜单敏感图片解锁和隐藏后清除', async () => {
+    await k1Setup('compact');
+    await evaluate(
+      `window.rows.find(r=>r.id==='k1-image').sensitive=true;window.emitEvent('history-changed')`,
+    );
+    await pause(180);
+    await evaluate(
+      `document.querySelector('[data-id="k1-image"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`,
+    );
+    await evaluate(
+      "[...document.querySelectorAll('.context-menu button')].find(b=>b.textContent.trim()==='识别图片文字').click()",
+    );
+    assert.equal(await evaluate("window.calls.some(c=>c.cmd==='recognize_image')"), false);
+    assert.equal(
+      await evaluate("document.querySelector('.record-editor-content button').textContent.trim()"),
+      '解锁并识别',
+    );
+    await evaluate(`window.originalOcr=window.__TAURI_INTERNALS__.invoke;
+      window.__TAURI_INTERNALS__.invoke=(cmd,args)=>{
+        if(cmd!=='recognize_image')return window.originalOcr(cmd,args);
+        window.calls.push({cmd,args});
+        return new Promise(resolve=>window.finishOcr=()=>resolve({language:'en-US',languages:[{tag:'en-US',name:'英语'}],text:'敏感结果'}));
+      }`);
+    await click('.record-editor-content button');
+    assert.equal(
+      await evaluate("window.calls.find(c=>c.cmd==='recognize_image').args.request.reveal"),
+      true,
+    );
+    await evaluate("window.emitEvent('main-hidden')");
+    await evaluate('window.finishOcr()');
+    assert.equal(await evaluate("!!document.querySelector('.record-editor')"), false);
+  });
+  const richSetup = async (mode = 'list', query = '') => {
     await metrics(mode === 'compact' ? 390 : 1000);
-    await nav();
+    await nav(query);
     await appearance({ compact: mode === 'compact', layout: mode === 'cards' ? 'cards' : 'list' });
     await evaluate(
       `(()=>{const canvas=document.createElement('canvas');canvas.width=160;canvas.height=220;const context=canvas.getContext('2d');context.fillStyle='#277d77';context.fillRect(0,0,160,220);const image=canvas.toDataURL('image/png');window.b10Rich={blocks:[{kind:'text',text:'合成第一段 <script>不会执行</script>'},{kind:'image',src:image,message:null},{kind:'text',text:'合成第二段'},{kind:'image',src:image,message:null}],truncated:false,linked_images:true};window.rows=[{id:'rich',kind:'text',summary:'合成图文',formats:['CF_UNICODETEXT','HTML Format'],files:[]},{id:'plain',kind:'text',summary:'普通文本',formats:['CF_UNICODETEXT'],files:[]}];const invoke=window.__TAURI_INTERNALS__.invoke;window.__TAURI_INTERNALS__.invoke=async(cmd,args)=>{if(cmd==='item_detail'&&args.id==='rich'){if(window.b10Hold)return new Promise(resolve=>window.b10Release=()=>resolve({text:'纯文本回退',files:[],truncated:false,rich:window.b10Rich}));return {text:'纯文本回退',files:[],truncated:false,...(!window.rows[0].sensitive?{rich:window.b10Rich}:{})};}if(cmd==='reveal_item'&&args.id==='rich')return {text:'纯文本回退',files:[],truncated:false,rich:window.b10Rich};return invoke(cmd,args)};window.emitEvent('history-changed')})()`,
@@ -4001,6 +4350,34 @@ try {
     );
   };
   for (const mode of ['list', 'cards']) {
+    await test('U10 富文本安全样式与表格 ' + mode, async () => {
+      await richSetup(mode);
+      await appearance({ skin: mode === 'cards' ? 'fluent' : 'clipraft' });
+      await evaluate(`(()=>{
+        const style={bold:true,italic:true,underline:true,strike:false,color:0x297a80,size:22};
+        const run=text=>({text,style});
+        window.b10Rich={blocks:[
+          {kind:'styled',runs:[run('片筏剪贴板'),{text:'\\n1. 文字样式\\n2. 表格预览',style:{color:null,size:null}}]},
+          {kind:'table',rows:[[[run('项目')],[run('进度')]],[[run('预览')],[run('完成')]]]},
+          {kind:'styled',runs:[run('<img src=x>')]}
+        ],truncated:false,linked_images:false};
+        window.emitEvent('history-changed');
+      })()`);
+      await click('[data-id="plain"]');
+      await click('[data-id="rich"]');
+      await until(
+        () => evaluate("document.querySelectorAll('.rich-table td').length===4"),
+        '缺少单元格',
+      );
+      assert.deepEqual(
+        await evaluate(
+          "(()=>{const s=getComputedStyle(document.querySelector('.rich-text span'));return [s.fontWeight,s.fontStyle,s.fontSize,s.textDecorationLine,s.color]})()",
+        ),
+        ['700', 'italic', '22px', 'underline', 'rgb(41, 122, 128)'],
+      );
+      assert.equal(await evaluate("document.querySelectorAll('.rich-preview img').length"), 0);
+      await capture('u10-preview-' + mode);
+    });
     await test('B10 图文顺序与实际图片加载 ' + mode, async () => {
       await richSetup(mode);
       await until(
@@ -4068,10 +4445,18 @@ try {
     await richSetup();
     await evaluate("window.b10Hold=true;window.emitEvent('history-changed')");
     await until(() => evaluate("typeof window.b10Release==='function'"), '延迟详情未开始');
+    await pause(400);
+    assert.ok(
+      await evaluate(
+        "document.querySelector('.detail .loading-status')?.textContent.includes('正在加载图文内容')",
+      ),
+    );
+    await capture('loading-rich');
     await click('[data-id="plain"]');
     await evaluate('window.b10Release()');
     await pause(70);
     assert.equal(await evaluate("document.querySelectorAll('.rich-preview').length"), 0);
+    assert.equal(await evaluate("!!document.querySelector('.detail .loading-status')"), false);
   });
   await test('B10 紧凑浮窗图文与图片加载尺寸回报', async () => {
     await richSetup('compact');
@@ -6073,9 +6458,9 @@ try {
       () => evaluate(`document.querySelector(${JSON.stringify(animationImage)})?.naturalWidth===32`),
       '动图未解码',
     );
-  const animationFrames = async () => {
+  const animationFrames = async (selector = animationImage) => {
     const clip = await evaluate(`(() => {
-      const box=document.querySelector(${JSON.stringify(animationImage)}).getBoundingClientRect();
+      const box=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
       return {x:Math.round(box.left+box.width/2),y:Math.round(box.top+box.height/2),width:8,height:8,scale:1};
     })()`);
     const frames = new Set();
@@ -6086,6 +6471,36 @@ try {
     }
     return frames.size;
   };
+  await test('U10 混排 GIF 实际切帧和网页链接操作', async () => {
+    await richSetup('cards', '?u9-fixture');
+    await evaluate(`window.b10Rich={
+      links:['https://example.org/user'],truncated:false,linked_images:false,
+      blocks:[
+        {kind:'styled',runs:[{text:'查看作者主页',style:{color:0xff6699,size:null,link:0}}]},
+        {kind:'image',src:'data:image/gif;base64,'+window.u9Bytes['u9-gif']},
+        {kind:'text',text:'动图下方文字'}
+      ]}`);
+    await click('[data-id="plain"]');
+    await click('[data-id="rich"]');
+    await until(
+      () => evaluate("document.querySelector('.rich-picture img')?.naturalWidth===32"),
+      '混排 GIF 未加载',
+    );
+    assert.equal(await animationFrames('.rich-picture img'), 2);
+    assert.deepEqual(
+      await evaluate(
+        "(()=>{const a=document.querySelector('.rich-link');const s=getComputedStyle(a);return [a.title,s.color,s.textDecorationLine]})()",
+      ),
+      ['https://example.org/user', 'rgb(0, 106, 193)', 'underline'],
+    );
+    await capture('u10-gif-link');
+    await click('.rich-link');
+    assert.deepEqual(await evaluate("window.calls.filter(c=>c.cmd==='open_link').map(c=>c.args)"), [
+      { id: 'rich', index: 0 },
+    ]);
+    await click('[data-id="plain"]');
+    assert.equal(await evaluate("!!document.querySelector('.rich-picture img')"), false);
+  });
   await test('U9 GIF 自动切帧、去除播放按钮并随切换释放资源', async () => {
     await metrics();
     await nav('?u9-fixture');

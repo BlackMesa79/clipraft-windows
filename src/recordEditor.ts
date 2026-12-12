@@ -1,7 +1,11 @@
 import type { Item } from './history';
 
+export interface OcrSource {
+  id: string;
+  sensitive: boolean;
+}
 export type EditorTarget =
-  { mode: 'create' } | { mode: 'text' | 'note'; id: string; sensitive: boolean };
+  { mode: 'create'; ocr?: OcrSource } | { mode: 'text' | 'note'; id: string; sensitive: boolean };
 
 export type RecordSaveResult =
   | { status: 'saved'; id: string; warning?: string }

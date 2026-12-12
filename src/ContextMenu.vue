@@ -17,6 +17,7 @@ const props = defineProps<{
   canOpenLink?: boolean;
   canEditText?: boolean;
   canTransform?: boolean;
+  canRecognize?: boolean;
   canEditNote?: boolean;
   hasNote?: boolean;
   linkBusy?: boolean;
@@ -33,6 +34,7 @@ const emit = defineEmits<{
   delete: [];
   paste: [];
   transformPaste: [transform: TextTransform];
+  recognize: [];
   close: [];
   pin: [];
   sensitive: [];
@@ -237,6 +239,9 @@ onUnmounted(() => {
           移出分组</button
         >
       </div>
+      <button v-if="canRecognize" type="button" role="menuitem" @click="emit('recognize')"
+        ><UiIcon v-if="fluent" name="ocr" />识别图片文字</button
+      >
       <button v-if="canEditText" type="button" role="menuitem" @click="emit('editText')"
         ><UiIcon v-if="fluent" name="edit" />编辑文本</button
       >

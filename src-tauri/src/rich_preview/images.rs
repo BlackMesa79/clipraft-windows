@@ -10,11 +10,13 @@ const MAX_IMAGE_PIXELS: u64 = 16 * 1024 * 1024;
 const MAX_TOTAL_PIXELS: u64 = 32 * 1024 * 1024;
 const MAX_TOTAL_PREVIEW: usize = 4 * 1024 * 1024;
 const MAX_SIDE: u32 = 8192;
+const MAX_ANIMATIONS: usize = 2;
 #[derive(Default)]
 pub(super) struct Budget {
     read: u64,
     pixels: u64,
     output: usize,
+    animations: usize,
 }
 pub(super) fn load(source: &str, budget: &mut Budget) -> Result<String, &'static str> {
     let bytes = read_source(source, budget)?;
@@ -32,6 +34,9 @@ pub(super) fn load(source: &str, budget: &mut Budget) -> Result<String, &'static
         return Err("图片超过预览解码限制");
     }
     budget.pixels += pixels;
+    if let Some(animation) = animation_preview(&bytes, budget) {
+        return Ok(animation);
+    }
     let preview = crate::thumbnail::rich_image(&bytes).ok_or("图片无法解码或生成预览")?;
     if budget.output + preview.len() > MAX_TOTAL_PREVIEW {
         return Err("图文图片总量超过预览限制");
@@ -39,6 +44,34 @@ pub(super) fn load(source: &str, budget: &mut Budget) -> Result<String, &'static
     budget.output += preview.len();
     let mime = crate::thumbnail::preview_mime(&preview).ok_or("图片预览格式无法识别")?;
     Ok(format!("data:{mime};base64,{}", STANDARD.encode(preview)))
+}
+
+fn animation_preview(bytes: &[u8], budget: &mut Budget) -> Option<String> {
+    if !bytes.starts_with(b"GIF8")
+        || budget.animations >= MAX_ANIMATIONS
+        || !crate::file_animation::bounded_gif(bytes)
+    {
+        return None;
+    }
+    // 混排只传重新编码的帧，丢弃原注释及应用扩展。超出总量时沿用静态预览。
+    let mut options = gif::DecodeOptions::new();
+    options.check_frame_consistency(true);
+    let mut decoder = options.read_info(bytes).ok()?;
+    let mut output = Vec::new();
+    let palette = decoder.global_palette().unwrap_or_default();
+    let mut encoder =
+        gif::Encoder::new(&mut output, decoder.width(), decoder.height(), palette).ok()?;
+    encoder.set_repeat(decoder.repeat()).ok()?;
+    while let Some(frame) = decoder.read_next_frame().ok()? {
+        encoder.write_frame(frame).ok()?;
+        if budget.output + encoder.get_ref().len() >= MAX_TOTAL_PREVIEW {
+            return None;
+        }
+    }
+    encoder.into_inner().ok()?;
+    budget.animations += 1;
+    budget.output += output.len();
+    Some(format!("data:image/gif;base64,{}", STANDARD.encode(output)))
 }
 fn read_source(source: &str, budget: &mut Budget) -> Result<Vec<u8>, &'static str> {
     let url = tauri::Url::parse(source).map_err(|_| "图片地址不受支持，未读取资源")?;

@@ -7,6 +7,7 @@ const paths: Record<string, string> = {
   back: 'M20 12H4m0 0 6-6m-6 6 6 6',
   search: 'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0z m-2 4 7 7',
   text: 'M5 5h14 M12 5v15 M8 20h8',
+  ocr: 'M3 8V4h4M17 4h4v4M3 16v4h4M17 20h4v-4M8 8h8M12 8v8M10 16h4',
   files: 'M13 3H5v18h14V9z M13 3v6h6 M8 14h8 M8 17h5',
   image: 'M3 3h18v18H3z M3 18l6-6 4 4 4-6 4 5 M7 7h1',
   link: 'm10 14 4-4 M8 16l-2 2a4 4 0 0 1-5-5l5-5a4 4 0 0 1 6 0 M16 8l2-2a4 4 0 0 1 5 5l-5 5a4 4 0 0 1-6 0',

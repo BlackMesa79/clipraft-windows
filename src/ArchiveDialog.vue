@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingStatus from './LoadingStatus.vue';
 import { onMounted, onUnmounted, ref } from 'vue';
 import { containDialogFocus } from './dialogFocus';
 const props = defineProps<{
@@ -101,7 +102,7 @@ onUnmounted(() => {
           /></label>
         </template>
         <p v-if="issue || error" role="alert" class="archive-dialog-error">{{ issue || error }}</p>
-        <p v-if="busy" role="status">正在重新验证并提交切换，请稍候…</p>
+        <LoadingStatus v-if="busy" layout="inline" label="正在重新验证并提交切换，请稍候…" />
         <footer
           ><button type="button" data-dismiss-archive-dialog :disabled="busy" @click="cancel">{{
             mode === 'replace' ? '暂不替换' : '取消'

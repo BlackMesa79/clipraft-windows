@@ -17,6 +17,7 @@ import PreviewImage from './PreviewImage.vue';
 import FileAnimationPreview from './FileAnimationPreview.vue';
 import { canPreviewFileAnimation } from './fileAnimation';
 import RichPreview from './RichPreview.vue';
+import LoadingStatus from './LoadingStatus.vue';
 import { createItemDetail } from './itemDetail';
 import { createCompactPreview } from './compactPreview';
 import HistoryList from './HistoryList.vue';
@@ -43,6 +44,7 @@ import { brandName } from './brand';
 import brandIcon from './assets/brand.svg?inline';
 import {
   previewTitle,
+  previewLoadingLabel,
   type Item,
   type HistoryFilter,
   type HistoryKind,
@@ -612,6 +614,17 @@ const recordNote = computed(() =>
   active.value?.sensitive && !revealed.value ? undefined : (detail.value?.note ?? imageNote.value),
 );
 
+const canRecognize = computed(
+  () => singleRecord.value && (active.value?.kind === 'image' || !!active.value?.ocr_file),
+);
+function recognizeImage(): void {
+  const item = active.value;
+  if (!item || !canRecognize.value || editorUnavailable.value) return;
+  contextMenu.value = null;
+  suspendFloatingPreview();
+  recordEditor.value = { mode: 'create', ocr: { id: item.id, sensitive: !!item.sensitive } };
+}
+
 function newRecord(): void {
   if (editorUnavailable.value) return;
   contextMenu.value = null;
@@ -725,8 +738,8 @@ function hiddenMain() {
   animationVisible.value = false;
   resetOnShow = false;
   conceal();
-  if (recordEditor.value && recordEditor.value.mode !== 'create' && recordEditor.value.sensitive)
-    dismissRecordEditor();
+  const editor = recordEditor.value;
+  if (editor?.mode === 'create' ? editor.ocr : editor?.sensitive) dismissRecordEditor();
   suspendFloatingPreview();
 }
 watch([active, compact, settingsOpen, floatingActive], syncFloatingPreview);
@@ -885,14 +898,23 @@ async function runFileAction(action: 'open' | 'reveal', index: number) {
   }
 }
 const canOpenLink = computed(() => !!active.value?.is_link && !active.value.sensitive);
-async function openLink(): Promise<void> {
+function openLink(): void {
   const id = contextMenu.value?.id ?? active.value?.id;
-  if (!id || !canOpenLink.value || fileActionBlocked.value) return;
+  if (!id || !canOpenLink.value) return;
+  void launchLink({ id });
+}
+function openRichLink(index: number): void {
+  const item = active.value;
+  if (!item || item.sensitive) return;
+  void launchLink({ id: item.id, index });
+}
+async function launchLink(args: { id: string; index?: number }): Promise<void> {
+  if (fileActionBlocked.value) return;
   contextMenu.value = null;
   fileActionBusy.value = true;
   error.value = '';
   try {
-    await invoke('open_link', { id });
+    await invoke('open_link', args);
   } catch (failure) {
     error.value = String(failure);
   } finally {
@@ -1536,6 +1558,8 @@ onUnmounted(() => {
           :can-open-link="canOpenLink && selectedIds.size === 1"
           :can-edit-text="canEditRecord"
           :can-transform="canTransformRecord"
+          :can-recognize="canRecognize"
+          @recognize="recognizeImage"
           :can-edit-note="singleRecord"
           :has-note="!!recordNote"
           :link-busy="!!fileActionBlocked"
@@ -1558,13 +1582,15 @@ onUnmounted(() => {
           @paste-sequence="pasteSequence"
           @close="contextMenu = null"
         />
-        <section v-if="!settingsOpen && !items.length" ref="emptyState" tabindex="-1" class="empty"
-          ><span>▤</span
-          ><h2>{{ pageLoading ? '正在搜索…' : filtered ? '没有匹配的记录' : '从一次复制开始' }}</h2
-          ><p>{{
-            filtered ? '试试其他关键词或类型。' : '复制文本、图片或文件后，会显示在这里。'
-          }}</p
-          ><p v-if="!filtered">{{ quickKey?.label }} 打开快速面板</p></section
+        <section v-if="!settingsOpen && !items.length" ref="emptyState" tabindex="-1" class="empty">
+          <LoadingStatus v-if="pageLoading" label="正在搜索…" />
+          <template v-else
+            ><span>▤</span><h2>{{ filtered ? '没有匹配的记录' : '从一次复制开始' }}</h2
+            ><p>{{
+              filtered ? '试试其他关键词或类型。' : '复制文本、图片或文件后，会显示在这里。'
+            }}</p
+            ><p v-if="!filtered">{{ quickKey?.label }} 打开快速面板</p></template
+          ></section
         >
         <div v-else-if="!settingsOpen" class="workspace">
           <div class="history-pane">
@@ -1614,6 +1640,16 @@ onUnmounted(() => {
               >
                 <template #actions>
                   <div class="record-preview-actions">
+                    <button
+                      v-if="canRecognize"
+                      type="button"
+                      class="icon-button"
+                      aria-label="识别图片文字"
+                      title="识别图片文字"
+                      :disabled="editorUnavailable"
+                      @click="recognizeImage"
+                      ><UiIcon name="ocr"
+                    /></button>
                     <button
                       v-if="canEditRecord"
                       type="button"
@@ -1692,11 +1728,19 @@ onUnmounted(() => {
                   class="detail-note"
                   >旧记录：显示缩略图</p
                 >
-                <p v-if="detailLoading" role="status">正在读取详情…</p>
+                <LoadingStatus
+                  v-if="detailLoading && !(active.kind === 'files' && active.placeholder)"
+                  :label="previewLoadingLabel(active)"
+                />
                 <p v-else-if="detailError" class="error" role="alert">{{ detailError }}</p>
                 <template v-else-if="detail">
                   <template v-if="active.kind === 'text' || active.kind === 'rich'">
-                    <RichPreview v-if="detail.rich" :content="detail.rich" />
+                    <RichPreview
+                      v-if="detail.rich"
+                      :content="detail.rich"
+                      :interactive="!active.sensitive"
+                      @open-link="openRichLink"
+                    />
                     <template v-else>
                       <p v-if="detail.truncated" class="detail-note">仅显示前 20000 个字符</p>
                       <pre class="text-detail">{{ detail.text || '此记录没有纯文本内容' }}</pre>

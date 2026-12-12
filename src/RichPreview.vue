@@ -1,37 +1,75 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
+import LoadingStatus from './LoadingStatus.vue';
 import type { RichPreview } from './richPreview';
-const props = defineProps<{ content: RichPreview }>();
-const emit = defineEmits<{ loaded: [] }>();
+import RichRuns from './RichRuns.vue';
+const props = defineProps<{ content: RichPreview; interactive?: boolean }>();
+const emit = defineEmits<{ loaded: []; openLink: [index: number] }>();
 const failed = ref(new Set<number>());
+const loaded = ref(new Set<number>());
+const revision = ref(0);
+const images = computed(() =>
+  props.content.blocks.map((block) => (block.kind === 'image' ? safeImage(block.src) : undefined)),
+);
+const pending = computed(() =>
+  images.value.findIndex(
+    (src, index) => src && !loaded.value.has(index) && !failed.value.has(index),
+  ),
+);
 watch(
   () => props.content,
   () => {
     failed.value = new Set();
+    loaded.value = new Set();
+    revision.value++;
   },
 );
-function imageFailed(index: number): void {
-  failed.value = new Set([...failed.value, index]);
+function imageFinished(index: number, event: Event): void {
+  const completed = event.type === 'error' ? failed : loaded;
+  completed.value.add(index);
   emit('loaded');
 }
 function safeImage(source: string | null): string | undefined {
   // 预览只接受后端重新编码的位图，绝不把资源原地址交给浏览器。
-  return source && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(source)
+  return source && /^data:image\/(png|jpeg|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(source)
     ? source
     : undefined;
 }
 </script>
 <template>
   <div class="rich-preview" aria-label="图文内容预览">
-    <template v-for="(block, index) in content.blocks" :key="index">
+    <template v-for="(block, index) in content.blocks" :key="revision + '-' + index">
       <p v-if="block.kind === 'text'" class="rich-text">{{ block.text }}</p>
+      <p v-else-if="block.kind === 'styled'" class="rich-text"
+        ><RichRuns
+          :runs="block.runs"
+          :links="interactive ? content.links : undefined"
+          @open-link="emit('openLink', $event)"
+      /></p>
+      <div v-else-if="block.kind === 'table'" class="rich-table">
+        <table>
+          <tbody>
+            <tr v-for="(row, rowIndex) in block.rows" :key="rowIndex">
+              <td v-for="(cell, column) in row" :key="column" class="rich-text">
+                <RichRuns
+                  :runs="cell"
+                  :links="interactive ? content.links : undefined"
+                  @open-link="emit('openLink', $event)"
+                />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
       <figure v-else class="rich-picture">
+        <LoadingStatus v-if="pending === index" label="正在加载图文中的图片…" />
         <img
-          v-if="safeImage(block.src) && !failed.has(index)"
-          :src="safeImage(block.src)"
+          v-if="images[index] && !failed.has(index)"
+          v-show="loaded.has(index)"
+          :src="images[index]"
           alt="图文中的图片"
-          @load="emit('loaded')"
-          @error="imageFailed(index)"
+          @load="imageFinished(index, $event)"
+          @error="imageFinished(index, $event)"
         />
         <figcaption v-else role="status">{{ block.message || '图片预览无法显示' }}</figcaption>
       </figure>
@@ -57,6 +95,19 @@ function safeImage(source: string | null): string | undefined {
   overflow-wrap: anywhere;
   line-height: 1.65;
   font-size: var(--font-body-size);
+}
+.rich-table {
+  overflow-x: auto;
+}
+.rich-table table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.rich-table td {
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  min-width: 4em;
+  vertical-align: top;
 }
 .rich-picture {
   margin: 0;

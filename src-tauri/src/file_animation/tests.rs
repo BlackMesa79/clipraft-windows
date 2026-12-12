@@ -36,6 +36,43 @@ fn file_record(paths: &[&Path]) -> crate::model::Clip {
     }
 }
 
+#[test]
+fn mixed_html_keeps_bounded_gif_frames_and_reverts_to_still_when_over_budget() {
+    let image = format!(
+        "<img src='data:image/gif;base64,{}'>",
+        STANDARD.encode(gif(24, 24, 3, 10))
+    );
+    let html = format!("前{image}中{image}后{image}");
+    let record = crate::model::Clip {
+        formats: vec![crate::model::FormatData {
+            name: "HTML Format".into(),
+            bytes: html.into_bytes(),
+        }],
+    };
+    let mut preview = crate::rich_preview::from_clip(&record).unwrap();
+    preview.resolve_images();
+    let sources: Vec<_> = preview
+        .blocks
+        .iter()
+        .filter_map(|block| match block {
+            crate::rich_preview::Block::Image { src, .. } => src.as_ref(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sources.len(), 3);
+    for src in &sources[..2] {
+        let bytes = STANDARD
+            .decode(src.strip_prefix("data:image/gif;base64,").unwrap())
+            .unwrap();
+        assert!(bounded_gif(&bytes));
+        let mut decoder = gif::Decoder::new(&bytes[..]).unwrap();
+        for _ in 0..3 {
+            assert_eq!(decoder.read_next_frame().unwrap().unwrap().delay, 10);
+        }
+    }
+    assert!(!sources[2].starts_with("data:image/gif"));
+}
+
 struct Fixture(PathBuf);
 impl Fixture {
     fn new(name: &str) -> Self {
@@ -103,6 +140,26 @@ fn still_frames_truncation_and_resource_excess_are_rejected() {
     webp[second_frame + 14] = 255;
     fs::write(&path, &webp).unwrap();
     assert!(read_animation(&path).is_none());
+}
+
+#[test]
+fn stale_placeholder_recovers_a_local_poster_without_playback() {
+    let fixture = Fixture::new("old-preview");
+    let path = fixture.0.join("long.png");
+    fs::write(&path, b"invalid").unwrap();
+    let storage = Mutex::new(Storage::open(&fixture.0, &[5; 32]).unwrap());
+    let clip = file_record(&[&path]);
+    storage.lock().unwrap().save(&clip).unwrap();
+    assert!(availability(&storage, &clip.hash()).is_none());
+    image::RgbImage::new(24, 19336).save(&path).unwrap();
+    let still = availability(&storage, &clip.hash()).unwrap();
+    assert!(!still.animated && still.poster.is_some());
+    storage
+        .lock()
+        .unwrap()
+        .set_sensitive(&[clip.hash()], true, 0)
+        .unwrap();
+    assert!(availability(&storage, &clip.hash()).is_none());
 }
 
 #[test]

@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import DataDirectorySettings from './DataDirectorySettings.vue';
+import LoadingStatus from './LoadingStatus.vue';
 import UiIcon from './UiIcon.vue';
 import SettingToggle from './SettingToggle.vue';
 import ArchiveSettings from './ArchiveSettings.vue';
@@ -910,7 +911,7 @@ onUnmounted(() => {
     <div v-else-if="error" class="error" role="alert"
       >{{ error }} <button type="button" @click="load">重试</button></div
     >
-    <p v-else-if="busy" role="status">正在加载设置…</p>
+    <LoadingStatus v-else-if="busy" label="正在加载设置…" />
   </section>
 </template>
 

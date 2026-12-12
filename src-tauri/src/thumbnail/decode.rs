@@ -158,12 +158,33 @@ fn decode_bmp(bytes: &[u8], offset: usize) -> Option<DynamicImage> {
 }
 
 pub(super) fn decode_image(bytes: &[u8]) -> Option<DynamicImage> {
+    decode_bounded(bytes, MAX_IMAGE_SIDE)
+}
+
+pub(super) fn decode_file(bytes: &[u8]) -> Option<DynamicImage> {
+    const LONG_SIDE: u32 = 32768;
+    const LONG_IMAGE_PIXELS: u64 = 32 * 1024 * 1024;
+    let (w, h) = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()?;
+    if w.max(h) <= MAX_IMAGE_SIDE {
+        return decode_image(bytes);
+    }
+    if u64::from(w) * u64::from(h) > LONG_IMAGE_PIXELS {
+        return None;
+    }
+    decode_bounded(bytes, LONG_SIDE)
+}
+
+fn decode_bounded(bytes: &[u8], side: u32) -> Option<DynamicImage> {
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
     let mut limits = image::Limits::default();
-    limits.max_image_width = Some(MAX_IMAGE_SIDE);
-    limits.max_image_height = Some(MAX_IMAGE_SIDE);
+    limits.max_image_width = Some(side);
+    limits.max_image_height = Some(side);
     limits.max_alloc = Some(crate::storage::crypto::MAX_PLAIN_BYTES as u64);
     reader.limits(limits);
     reader.decode().ok()

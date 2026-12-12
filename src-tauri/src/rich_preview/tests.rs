@@ -83,7 +83,9 @@ fn interleaved_text_images_entities_and_blocks_keep_order() {
     let mut preview = from_clip(&clip(&html)).unwrap();
     preview.resolve_images();
     assert_eq!(preview.blocks.len(), 4);
-    assert!(matches!(&preview.blocks[0], Block::Text { text } if text=="甲 & 乙"));
+    assert!(
+        matches!(&preview.blocks[0], Block::Styled { runs } if runs[0].text=="甲 & " && runs[1].text=="乙" && runs[1].style.bold)
+    );
     assert!(
         matches!(&preview.blocks[1], Block::Image { src: Some(src), pending: None, .. } if src.starts_with("data:image/"))
     );
@@ -175,14 +177,70 @@ fn limits_bound_html_text_images_and_nesting() {
     assert!(from_clip(&clip(&nested)).unwrap().truncated);
 }
 #[test]
-fn malformed_fragment_falls_back_and_plain_html_keeps_existing_text_preview() {
+fn malformed_fragment_falls_back_and_text_only_html_keeps_styles() {
     let preview = from_clip(&clip(
         "StartFragment:1000000000\r\nEndFragment:1000000001\r\n<p>broken",
     ))
     .unwrap();
     assert!(preview.truncated);
-    assert!(from_clip(&clip("<b>普通富文本无图片</b>")).is_none());
+    let styled = from_clip(&clip("<b>普通富文本无图片</b>")).unwrap();
+    assert!(matches!(&styled.blocks[0],Block::Styled{runs} if runs[0].style.bold));
     assert!(html::fragment(&[0xff, 0xfe, 0x31]).is_none());
+}
+
+#[test]
+fn html_restricts_styles_and_keeps_lists_and_table_cells() {
+    let record=clip("<ol start='3'><li><b><i style='color:rgb(12,34,56);font-size:120pt;background:url(evil)'>甲</i></b></li><li>乙</li></ol><table><tr><th>A</th><td>B</td></tr><tr><td>C</td><td>D</td></tr></table><script>evil</script>");
+    let preview = from_clip(&record).unwrap();
+    let Block::Styled { runs } = &preview.blocks[0] else {
+        panic!()
+    };
+    assert!(runs[1].style.italic && runs[1].style.bold);
+    assert_eq!(runs[1].style.size, Some(32));
+    assert_eq!(runs[1].style.color, Some(0x0c2238));
+    let rendered = serde_json::to_string(&preview).unwrap();
+    assert!(rendered.contains("3. ") && rendered.contains("4. 乙") && !rendered.contains("evil"));
+    let Block::Table { rows } = &preview.blocks[1] else {
+        panic!()
+    };
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1][1][0].text, "D");
+    assert!(rows[0][0][0].style.bold);
+}
+
+#[test]
+fn rtf_decodes_unicode_ansi_and_groups_without_exposing_objects() {
+    let bytes=br"{\rtf1\ansi\ansicpg936{\fonttbl hidden}{\colortbl;\red255\green0\blue0;}{\b\cf1 \'d6\'d0}{\i\ul \u25991?}\par \u-10179?\u-8704?{\*\fldinst hidden}{\pict hidden}{\object hidden}{\v hidden}end}";
+    let preview = rtf::parse(bytes).unwrap();
+    let Block::Styled { runs } = &preview.blocks[0] else {
+        panic!()
+    };
+    assert!(runs[0].style.bold && runs[1].style.italic && runs[1].style.underline);
+    assert_eq!(runs[0].style.color, Some(0xff0000));
+    assert_eq!(
+        runs.iter().map(|r| r.text.as_str()).collect::<String>(),
+        "中文\n😀end"
+    );
+    assert!(rtf::parse(br"{\rtf1\bin999 x}").is_none());
+    assert!(rtf::parse(br"{\rtf1 incomplete").is_none());
+}
+
+#[test]
+fn html_wins_and_broken_html_falls_back_to_rtf_without_mutating_source() {
+    let mut record = clip("<strong>HTML</strong>");
+    record.formats.push(FormatData {
+        name: "Rich Text Format".into(),
+        bytes: br"{\rtf1\b RTF}".to_vec(),
+    });
+    let original = record.hash();
+    assert!(serde_json::to_string(&from_clip(&record))
+        .unwrap()
+        .contains("HTML"));
+    assert_eq!(original, record.hash());
+    record.formats[1].bytes = vec![255];
+    assert!(serde_json::to_string(&from_clip(&record))
+        .unwrap()
+        .contains("RTF"));
 }
 #[test]
 fn unsupported_embedded_formats_and_file_extensions_are_rejected() {
@@ -244,7 +302,7 @@ fn isolated_real_html_fixture() {
     let text = preview
         .blocks
         .iter()
-        .filter(|block| matches!(block, Block::Text { .. }))
+        .filter(|block| matches!(block, Block::Text { .. } | Block::Styled { .. }))
         .count();
     let failures = preview
         .blocks

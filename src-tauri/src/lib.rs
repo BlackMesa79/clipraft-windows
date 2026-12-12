@@ -790,6 +790,8 @@ fn application_builder() -> tauri::Builder<tauri::Wry> {
             latest_release::list_release_notes,
             reveal_item,
             record_commands::open_record_editor,
+            runtime::ocr::recognize_image,
+            runtime::ocr::copy_ocr_text,
             record_commands::close_record_editor,
             record_commands::save_record,
             record_commands::preview_record_note,
