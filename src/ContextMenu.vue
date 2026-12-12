@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import type { Group } from './history';
+import type { Group, TextTransform } from './history';
 import type { Settings } from './settings';
 import { groupColorStyle } from './groupColors';
 import { isSequencePasteShortcut } from './mainKeyboard';
@@ -16,6 +16,7 @@ const props = defineProps<{
   files?: string[];
   canOpenLink?: boolean;
   canEditText?: boolean;
+  canTransform?: boolean;
   canEditNote?: boolean;
   hasNote?: boolean;
   linkBusy?: boolean;
@@ -24,15 +25,14 @@ const props = defineProps<{
   mergeBlockedCount?: number;
   mergeSeparator?: Settings['merge_paste_separator'];
 }>();
-const expanded = ref(false),
-  mergeExpanded = ref(false);
+type Submenu = 'move' | 'merge' | 'transform';
+const expanded = ref<Submenu | null>(null);
 const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-const moveButton = ref<HTMLButtonElement | null>(null);
-const mergeButton = ref<HTMLButtonElement | null>(null);
 let restoreOnClose = false;
 const emit = defineEmits<{
   delete: [];
   paste: [];
+  transformPaste: [transform: TextTransform];
   close: [];
   pin: [];
   sensitive: [];
@@ -56,6 +56,12 @@ const mergeSeparators = [
   { value: 'tab', label: 'Tab', icon: 'tab' },
   { value: 'comma', label: '逗号', icon: 'comma' },
 ] satisfies { value: Settings['merge_paste_separator']; label: string; icon: string }[];
+const transforms = [
+  { value: 'uppercase', label: '转为大写', icon: 'uppercase' },
+  { value: 'lowercase', label: '转为小写', icon: 'lowercase' },
+  { value: 'trim', label: '去首尾空白', icon: 'trim' },
+  { value: 'remove_newlines', label: '移除换行', icon: 'remove-newlines' },
+] satisfies { value: TextTransform; label: string; icon: string }[];
 function outside(event: PointerEvent) {
   if (!root.value?.contains(event.target as Node)) emit('close');
 }
@@ -67,27 +73,22 @@ function menuItems(menu: Element | null | undefined) {
     menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [],
   ).filter((item) => item.closest('[role="menu"]') === menu);
 }
-async function openSubmenu() {
-  mergeExpanded.value = false;
-  expanded.value = true;
-  await nextTick();
-  menuItems(root.value?.querySelector('.group-submenu'))[0]?.focus();
-}
 function closeSubmenu() {
-  const button = mergeExpanded.value ? mergeButton.value : moveButton.value;
-  expanded.value = false;
-  mergeExpanded.value = false;
-  button?.focus();
+  root.value?.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')?.focus();
+  expanded.value = null;
 }
-async function openMergeSubmenu() {
-  expanded.value = false;
-  mergeExpanded.value = true;
-  await nextTick();
-  const options = menuItems(root.value?.querySelector('.merge-submenu'));
+function focusSubmenu() {
+  const options = menuItems(root.value?.querySelector('.group-submenu'));
   const current = options.find(
     (option) => option.dataset.separator === (props.mergeSeparator ?? 'newline'),
   );
   (current ?? options[0])?.focus();
+}
+async function toggleSubmenu(menu: Submenu) {
+  if (expanded.value === menu) return closeSubmenu();
+  expanded.value = menu;
+  await nextTick();
+  focusSubmenu();
 }
 function focusedMenuItem(): HTMLButtonElement | null {
   const focused = document.activeElement;
@@ -115,9 +116,9 @@ const menuKeyActions: Readonly<Record<string, (event: KeyboardEvent) => void>> =
   ArrowUp: () => moveMenuFocus(focusedMenuItem(), -1),
   ArrowRight: () => {
     const focused = focusedMenuItem();
-    if (!focused || focused.disabled) return;
-    if (focused === moveButton.value) void openSubmenu();
-    if (focused === mergeButton.value) void openMergeSubmenu();
+    if (!focused?.matches('[aria-haspopup="menu"]')) return;
+    if (focused.getAttribute('aria-expanded') === 'true') return focusSubmenu();
+    focused.click();
   },
   ArrowLeft: () => {
     const menu = focusedMenuItem()?.closest('[role="menu"]') ?? root.value;
@@ -148,7 +149,7 @@ async function position() {
     top.value = Math.max(4, Math.min(props.y, window.innerHeight - box.height - 4));
   }
 }
-watch([expanded, mergeExpanded], position);
+watch(expanded, position);
 onMounted(() => {
   menuItems(root.value)[0]?.focus({ preventScroll: true });
   void position();
@@ -187,16 +188,15 @@ onUnmounted(() => {
         }}</button
       >
       <button
-        ref="moveButton"
         type="button"
         role="menuitem"
         aria-haspopup="menu"
-        :aria-expanded="expanded"
-        @click="expanded ? closeSubmenu() : openSubmenu()"
+        :aria-expanded="expanded === 'move'"
+        @click="toggleSubmenu('move')"
         ><UiIcon v-if="fluent" name="folder-move" />{{ fluent ? '移到分组' : '移到分组 ▸'
         }}<UiIcon v-if="fluent" name="chevron" class="menu-chevron"
       /></button>
-      <div v-if="expanded" role="menu" aria-label="移到分组" class="group-submenu">
+      <div v-if="expanded === 'move'" role="menu" aria-label="移到分组" class="group-submenu">
         <button
           v-for="group in groups"
           :key="group.id"
@@ -245,14 +245,13 @@ onUnmounted(() => {
       >
       <button
         v-if="selectedCount && selectedCount > 1"
-        ref="mergeButton"
         class="merge-paste"
         type="button"
         role="menuitem"
         aria-haspopup="menu"
-        :aria-expanded="mergeExpanded"
+        :aria-expanded="expanded === 'merge'"
         :disabled="!!mergeBlockedCount"
-        @click="mergeExpanded ? closeSubmenu() : openMergeSubmenu()"
+        @click="toggleSubmenu('merge')"
         ><UiIcon v-if="fluent" name="merge" /><span>{{
           mergeBlockedCount
             ? `合并粘贴（含 ${mergeBlockedCount} 条非文本记录）`
@@ -263,7 +262,7 @@ onUnmounted(() => {
         ><UiIcon v-if="fluent && !mergeBlockedCount" name="chevron" class="menu-chevron"
       /></button>
       <div
-        v-if="mergeExpanded"
+        v-if="expanded === 'merge'"
         role="menu"
         aria-label="合并粘贴分隔符"
         class="group-submenu merge-submenu"
@@ -303,6 +302,33 @@ onUnmounted(() => {
         }}</button
       >
       <button v-if="!fluent" type="button" role="menuitem" @click="emit('delete')">删除</button>
+      <button
+        v-if="canTransform"
+        class="transform-paste"
+        type="button"
+        role="menuitem"
+        aria-haspopup="menu"
+        :aria-expanded="expanded === 'transform'"
+        @click="toggleSubmenu('transform')"
+        ><UiIcon v-if="fluent" name="transform" />{{ fluent ? '转换后粘贴' : '转换后粘贴 ▸'
+        }}<UiIcon v-if="fluent" name="chevron" class="menu-chevron"
+      /></button>
+      <div
+        v-if="canTransform && expanded === 'transform'"
+        role="menu"
+        aria-label="转换后粘贴"
+        class="group-submenu transform-submenu"
+      >
+        <button
+          v-for="option in transforms"
+          :key="option.value"
+          :data-transform="option.value"
+          type="button"
+          role="menuitem"
+          @click="emit('transformPaste', option.value)"
+          ><UiIcon v-if="fluent" :name="option.icon" />{{ option.label }}</button
+        >
+      </div>
       <button type="button" role="menuitem" @click="emit('paste')"
         ><UiIcon v-if="fluent" name="paste" />粘贴</button
       >

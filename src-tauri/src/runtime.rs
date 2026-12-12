@@ -15,8 +15,10 @@ mod settings_update;
 pub mod snapshot_task;
 #[cfg(test)]
 mod test_support;
+mod transform_paste;
 mod worker;
 use settings_update::apply_settings;
+pub(crate) use transform_paste::TextTransform;
 
 #[cfg(test)]
 use crate::settings::{self, HotkeyRegistrar};
@@ -160,6 +162,10 @@ pub(crate) enum Job {
 pub(crate) const MAX_PASTE_SEQUENCE_ITEMS: usize = 50;
 pub(crate) enum PasteContent {
     Item(String),
+    Transformed {
+        id: String,
+        transform: TextTransform,
+    },
     Merged {
         ids: Vec<String>,
         separator: crate::settings::MergePasteSeparator,

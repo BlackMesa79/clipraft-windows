@@ -600,6 +600,21 @@ fn paste_item(
     })
 }
 #[tauri::command]
+fn paste_transformed(
+    id: String,
+    transform: runtime::TextTransform,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Arc<State>>,
+) -> Result<(), String> {
+    start_main_paste(window, state, |target, generation| Job::Paste {
+        content: runtime::PasteContent::Transformed { id, transform },
+        target,
+        restore: true,
+        plain: true,
+        generation,
+    })
+}
+#[tauri::command]
 fn paste_merged(
     ids: Vec<String>,
     separator: settings::MergePasteSeparator,
@@ -790,6 +805,7 @@ fn application_builder() -> tauri::Builder<tauri::Wry> {
             thumbnail_loaded,
             preview_loaded,
             paste_item,
+            paste_transformed,
             paste_merged,
             paste_sequence,
             hide_main,

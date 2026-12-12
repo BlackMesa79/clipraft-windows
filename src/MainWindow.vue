@@ -48,6 +48,7 @@ import {
   type HistoryKind,
   type Group,
   type HistoryView,
+  type TextTransform,
 } from './history';
 let fileTimer: ReturnType<typeof setInterval> | undefined;
 const items = ref<Item[]>([]),
@@ -244,11 +245,11 @@ const hiddenSelectionCount = computed(
   () =>
     selectedIds.value.size - items.value.filter((item) => selectedIds.value.has(item.id)).length,
 );
+function hasPasteText(item: Item): boolean {
+  return item.kind === 'text' && item.formats.includes('CF_UNICODETEXT');
+}
 const mergeBlockedCount = computed(
-  () =>
-    selectedItems.value.filter(
-      (item) => item.kind !== 'text' || !item.formats.includes('CF_UNICODETEXT'),
-    ).length,
+  () => selectedItems.value.filter((item) => !hasPasteText(item)).length,
 );
 const allPinned = computed(
   () => selectedItems.value.length > 0 && selectedItems.value.every((item) => item.pinned),
@@ -505,6 +506,13 @@ function contextPaste() {
   void paste(false);
 }
 
+async function contextTransformPaste(transform: TextTransform): Promise<void> {
+  const id = contextMenu.value?.id;
+  contextMenu.value = null;
+  if (!id || active.value?.id !== id || !canTransformRecord.value || pasteBlocked.value) return;
+  await runPaste('paste_transformed', { id, transform });
+}
+
 async function contextMergePaste(separator: Settings['merge_paste_separator']) {
   contextMenu.value = null;
   if (selectedIds.value.size < 2 || mergeBlockedCount.value || pasteBlocked.value) return;
@@ -577,6 +585,9 @@ const singleRecord = computed(
   () => selectedIds.value.size === 1 && !!active.value && selectedIds.value.has(active.value.id),
 );
 const canEditRecord = computed(() => singleRecord.value && offersTextEditor(active.value));
+const canTransformRecord = computed(
+  () => singleRecord.value && !!active.value && hasPasteText(active.value),
+);
 const animationVisible = ref(!document.hidden);
 const {
   detail,
@@ -892,7 +903,7 @@ const pasteBlocked = computed(
   () => busy.value || deleting.value || organizing.value || pendingDelete.value !== null,
 );
 async function runPaste(
-  command: 'paste_item' | 'paste_merged' | 'paste_sequence',
+  command: 'paste_item' | 'paste_transformed' | 'paste_merged' | 'paste_sequence',
   args: Record<string, unknown>,
 ) {
   busy.value = true;
@@ -1524,6 +1535,7 @@ onUnmounted(() => {
           :files="active?.kind === 'files' && !active.sensitive ? active.files : undefined"
           :can-open-link="canOpenLink && selectedIds.size === 1"
           :can-edit-text="canEditRecord"
+          :can-transform="canTransformRecord"
           :can-edit-note="singleRecord"
           :has-note="!!recordNote"
           :link-busy="!!fileActionBlocked"
@@ -1541,6 +1553,7 @@ onUnmounted(() => {
           @move="changeItems('move_to_group', $event)"
           @delete="requestDelete"
           @paste="contextPaste"
+          @transform-paste="contextTransformPaste"
           @merge-paste="contextMergePaste"
           @paste-sequence="pasteSequence"
           @close="contextMenu = null"

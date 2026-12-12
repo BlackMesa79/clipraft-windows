@@ -117,7 +117,7 @@ fn text_replaces_payload_and_keeps_metadata_note_and_order() {
 fn duplicate_and_rich_conversion_preserve_old_until_confirmed() {
     let fixture = Fixture::new();
     let mut store = fixture.open();
-    let mut clip = text_clip("old");
+    let mut clip = Clip::from_text("old");
     clip.formats.push(model::FormatData {
         name: "Rich Text Format".into(),
         bytes: b"test".to_vec(),
@@ -212,7 +212,7 @@ fn bounded_loading_and_incarnation_reject_invalid_or_recreated_drafts() {
         .execute("UPDATE items SET expires_at=0 WHERE id=?1", [&id])
         .unwrap();
     assert!(replace(&mut store, &now, "到期后", false).is_err());
-    let oversized = text_clip(&"x".repeat(TEXT_LIMIT + 1));
+    let oversized = Clip::from_text(&"x".repeat(TEXT_LIMIT + 1));
     store.save(&oversized).unwrap();
     assert!(store
         .editor_draft(&oversized.hash(), Mode::Text, false)
@@ -227,7 +227,7 @@ fn failed_replacement_rolls_back_rows_and_reclaims_only_unreferenced_objects() {
     let permit = open(&store, &id, Mode::Text);
     store.conn.execute_batch("CREATE TRIGGER deny_delete BEFORE DELETE ON items BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
     let text = "z".repeat(40_000);
-    let blob = model::digest(&text_clip(&text).formats[0].bytes);
+    let blob = model::digest(&Clip::from_text(&text).formats[0].bytes);
     assert!(replace(&mut store, &permit, &text, false).is_err());
     assert!(!store.blobs.join(&blob).exists());
     assert_eq!(

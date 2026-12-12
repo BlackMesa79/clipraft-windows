@@ -57,7 +57,7 @@ impl Storage {
     }
 
     fn save_editor_text(&mut self, text: String, permit: Option<&Permit>) -> Result<Outcome> {
-        let clip = text_clip(&text);
+        let clip = Clip::from_text(&text);
         let identity = SaveIdentity::new(&clip);
         let mut prepared = PreparedSave::new(&clip, identity, &self.key)?;
         let settings = self.load_settings()?;

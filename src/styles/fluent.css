@@ -89,6 +89,9 @@
 [data-skin='fluent'] .main-window .context-menu {
   background: var(--surface);
 }
+[data-skin='fluent'] .context-menu:has(> .transform-paste) {
+  width: max-content;
+}
 [data-skin='fluent'] option {
   min-height: 32px;
   padding: 4px 14px;

@@ -59,6 +59,11 @@ impl PasteTask<'_> {
             .map_err(|_| anyhow!("存储不可用"))?;
         let loaded = match &self.request.content {
             PasteContent::Item(id) => storage.load_for_paste(id)?,
+            PasteContent::Transformed { id, transform } => {
+                let clip = storage.load_for_paste(id)?;
+                drop(storage);
+                transform.apply(clip)?
+            }
             PasteContent::Merged { ids, separator } => {
                 super::merge_paste::load(ids, *separator, |id| storage.load_for_paste(id))?
             }
@@ -154,7 +159,7 @@ impl PasteTask<'_> {
             .lock()
             .map_err(|_| anyhow!("存储不可用"))?;
         match &self.request.content {
-            PasteContent::Item(id) => storage.touch(id)?,
+            PasteContent::Item(id) | PasteContent::Transformed { id, .. } => storage.touch(id)?,
             PasteContent::Merged { ids, .. } => storage.touch_many(ids)?,
         }
         Ok(paster::PasteStatus::Complete)
@@ -245,6 +250,37 @@ mod tests {
             plain: false,
             generation: 7,
         }
+    }
+
+    #[test]
+    fn transformed_paste_loads_and_touches_only_the_original_record() {
+        let fixture = Fixture::new("paste-transformed");
+        let state = fixture.state();
+        let source = Clip::from_text("  Mixed Case  ");
+        let id = source.dedup_key();
+        state.storage.lock().unwrap().save(&source).unwrap();
+        let generation = AtomicU64::new(7);
+        let mut task = PasteTask {
+            state: &state,
+            request: PasteRequest {
+                content: PasteContent::Transformed {
+                    id: id.clone(),
+                    transform: crate::runtime::TextTransform::Trim,
+                },
+                plain: true,
+                ..request()
+            },
+            intent: paster::PasteIntent::new(&generation, 7),
+            clip: None,
+            expected_focus: None,
+        };
+        task.step(paster::PasteStage::Load).unwrap();
+        let output = task.clip.as_ref().unwrap();
+        assert_eq!(output.text().as_deref(), Some("Mixed Case"));
+        task.touch().unwrap();
+        let storage = state.storage.lock().unwrap();
+        assert_eq!(storage.load_for_paste(&id).unwrap().formats, source.formats);
+        assert!(storage.load_for_paste(&output.dedup_key()).is_err());
     }
 
     #[test]

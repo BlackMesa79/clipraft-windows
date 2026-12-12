@@ -7,6 +7,7 @@ export interface Group {
   count: number;
 }
 export type HistoryView = 'all' | 'ungrouped' | number;
+export type TextTransform = 'uppercase' | 'lowercase' | 'trim' | 'remove_newlines';
 export interface Item {
   is_link?: boolean;
   created?: number;

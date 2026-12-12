@@ -48,6 +48,19 @@ pub struct ItemView {
     pub expires_at: Option<i64>,
 }
 impl Clip {
+    pub(crate) fn from_text(text: &str) -> Self {
+        Self {
+            formats: vec![FormatData {
+                name: "CF_UNICODETEXT".into(),
+                bytes: text
+                    .encode_utf16()
+                    .chain([0])
+                    .flat_map(u16::to_le_bytes)
+                    .collect(),
+            }],
+        }
+    }
+
     pub fn get(&self, name: &str) -> Option<&[u8]> {
         self.formats
             .iter()

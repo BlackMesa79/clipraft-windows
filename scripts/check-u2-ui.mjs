@@ -3289,6 +3289,73 @@ try {
     await evaluate("document.querySelector('.item').focus()");
   };
   for (const mode of ['list', 'cards', 'compact']) {
+    await test('E2 转换后粘贴、键盘与可用范围 ' + mode, async () => {
+      await k1Setup(mode);
+      const fluent = mode !== 'list';
+      await appearance({ skin: fluent ? 'fluent' : 'clipraft', theme: fluent ? 'dark' : 'light' });
+      const openMenu = (id) =>
+        evaluate(
+          `document.querySelector('[data-id="${id}"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:innerWidth-6,clientY:innerHeight-6}))`,
+        );
+      const hasTransform = () => evaluate("!!document.querySelector('.transform-paste')");
+      const transforms = ['uppercase', 'lowercase', 'trim', 'remove_newlines'];
+      await openMenu('k1-text-b');
+      await evaluate("document.querySelector('.transform-paste').focus()");
+      await k1Key('ArrowRight');
+      assert.deepEqual(
+        await evaluate(
+          "[...document.querySelectorAll('.transform-submenu button')].map(b=>b.dataset.transform)",
+        ),
+        transforms,
+      );
+      assert.equal(await evaluate('document.activeElement.dataset.transform'), 'uppercase');
+      assert(
+        await evaluate(
+          "document.querySelector('.transform-paste').offsetHeight === document.querySelector('.context-menu > button[aria-haspopup=menu]').offsetHeight",
+        ),
+      );
+      assert.equal(
+        await evaluate("document.querySelectorAll('.transform-submenu svg.ui-icon').length"),
+        fluent ? 4 : 0,
+      );
+      assert(
+        await evaluate(
+          "(()=>{const r=document.querySelector('.context-menu').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight})()",
+        ),
+      );
+      await capture('e2-transform-' + mode);
+      await k1Key('ArrowLeft');
+      assert(await evaluate("document.activeElement.matches('.transform-paste')"));
+      await k1Key('Enter');
+      await k1Key('ArrowDown');
+      await k1Key('Enter');
+      for (const transform of ['uppercase', 'trim', 'remove_newlines']) {
+        await openMenu('k1-text-b');
+        await click('.transform-paste');
+        await click(`[data-transform="${transform}"]`);
+        assert.equal(await evaluate("!!document.querySelector('.context-menu')"), false);
+      }
+      assert.deepEqual(
+        await evaluate("window.calls.filter(c=>c.cmd.startsWith('paste_')).map(c=>[c.cmd,c.args])"),
+        ['lowercase', 'uppercase', 'trim', 'remove_newlines'].map((transform) => [
+          'paste_transformed',
+          { id: 'k1-text-b', transform },
+        ]),
+      );
+      for (const id of ['k1-image', 'k1-file']) {
+        await openMenu(id);
+        assert.equal(await hasTransform(), false);
+        await k1Key('Escape');
+      }
+      await click('[data-id="k1-text-a"]');
+      await evaluate(
+        "document.querySelector('[data-id=k1-text-b]').dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true}))",
+      );
+      await openMenu('k1-text-a');
+      assert(await evaluate("!!document.querySelector('.merge-paste')"));
+      assert.equal(await hasTransform(), false);
+      await k1Key('Escape');
+    });
     await test('BP1 依次粘贴图片、混合记录和 Ctrl+Enter ' + mode, async () => {
       await k1Setup(mode);
       await evaluate(

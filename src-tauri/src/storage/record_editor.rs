@@ -115,19 +115,6 @@ fn text_for_write(text: &str) -> Result<String> {
     Ok(text)
 }
 
-fn text_clip(text: &str) -> Clip {
-    Clip {
-        formats: vec![model::FormatData {
-            name: TEXT_FORMAT.into(),
-            bytes: text
-                .encode_utf16()
-                .chain([0])
-                .flat_map(u16::to_le_bytes)
-                .collect(),
-        }],
-    }
-}
-
 impl Storage {
     pub(crate) fn editor_draft(
         &self,
